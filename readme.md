@@ -138,6 +138,35 @@ A provider that does not use SMTP sets a `send` callback. `wp_mail()` still buil
 
 The built-in Google provider (`includes/Providers/Google.php`) is a complete example: it exchanges a refresh token for an OAuth access token, caches it in a transient, and posts the raw MIME message to the Gmail API.
 
+### Bounce and spam events
+
+An API accepts an email and can still fail to deliver it later, which the `send` callback cannot know. A provider that can report this adds a `webhook` callback. The plugin then listens on `POST /wp-json/smtp/v1/events/{provider}` (see `Bounce_Handler::get_url()`), calls it for every connection that uses the provider, and marks the matching log entry as `bounced`.
+
+```php
+'webhook' => function ( $request, $values ) {
+	if ( ! hash_equals( $values['webhook_secret'], (string) $request->get_header( 'x-my-provider-secret' ) ) ) {
+		return new WP_Error( 'my_provider_unauthorized', 'Wrong secret.' );
+	}
+
+	$events = array();
+	foreach ( (array) $request->get_json_params() as $item ) {
+		$events[] = array(
+			'type'      => 'bounce', // Or `complaint` for a spam report.
+			'recipient' => $item['email'],
+			'reason'    => $item['reason'],
+		);
+	}
+
+	return $events;
+},
+```
+
+- The callback receives the `WP_REST_Request` and the resolved field values of one connection. It must check that the request comes from the provider and return a `WP_Error` when it does not. Return an array of events once it does, even an empty one. Compare secrets with `hash_equals()`.
+- An event has `type` (`bounce` or `complaint`), `recipient` and an optional `reason`. At most 100 events are handled per request.
+- An event is matched to the newest `sent` entry of the same provider and connection for that address, up to 7 days old (`smtp_bounce_window`). Events that match nothing are ignored, so they never raise an alert.
+- A matched entry gets the status `bounced`, `smtp_email_bounced` fires and the alert channels are told, with the usual throttling.
+- Only temporary or unrecoverable problems the provider reports itself are covered. Plain SMTP has no webhook: its bounces go to the Return-Path mailbox.
+
 ### Google (Gmail API)
 
 Slug `google`. Fields and constants:
@@ -157,8 +186,11 @@ Slug `brevo`. Fields and constants:
 | Field | Constant | Type |
 | --- | --- | --- |
 | `brevo_api_key` | `SMTP_BREVO_API_KEY` | password |
+| `brevo_webhook_secret` | `SMTP_BREVO_WEBHOOK_SECRET` | password |
 
 Sends through the [Brevo transactional email API](https://developers.brevo.com/reference/sendtransacemail) (`POST /v3/smtp/email`), with the API key in the `api-key` header. The API does not take a raw MIME message, so the request is built from the PHPMailer recipients, Reply-To (only the first one, Brevo accepts one), custom headers, content and attachments. Inline (`cid:`) images are sent as regular attachments. The From email must be a sender or domain verified in Brevo.
+
+The webhook secret is optional. Set it to hear about emails Brevo accepted and then bounced. In Brevo, add a transactional webhook for _Hard bounce_, _Blocked_, _Invalid email_ and _Spam_ that calls `https://example.com/wp-json/smtp/v1/events/brevo`, with the secret as a Bearer token (the `auth` object of the webhook API) or as the password of the URL (`https://user:secret@example.com/...`). A hard bounce, block or invalid address is a bounce and a spam report is a complaint. A soft bounce is temporary and is ignored.
 
 ### SendLayer
 
@@ -305,6 +337,8 @@ Use `--remove-secret=password` to delete a saved password. It accepts the keys o
 | `smtp_connection_for_email` | Pick the connection an email is sent through. Receives `$connection_id` (`default`) and `$mail_data`. See [Multiple connections](#multiple-connections). |
 | `smtp_connection_fallback` | Action. Fires when an email asked for a connection that does not exist or is not fully configured and goes through the default one. Receives `$connection_id`, `$reason` (`unknown` or `incomplete`) and `$mail_data`. It does not fire for emails sent while one of its listeners runs. |
 | `smtp_timeout` | Seconds to wait for the SMTP server to connect and to answer each command. Default `15`. A value of `0` or less keeps the PHPMailer default of 300 seconds. |
+| `smtp_email_bounced` | Action. Fires when a provider reports that an email it accepted bounced or was reported as spam. Receives the `$event` (`type`, `recipient`, `reason`, `error`) and the log `$entry`. See [Bounce and spam events](#bounce-and-spam-events). |
+| `smtp_bounce_window` | Seconds after sending during which a bounce is matched to the email. Default 7 days. Receives `$seconds` and the provider slug. |
 | `smtp_alert_channels` | Add alert channels. Receives an array of `WordPress\SMTP\Alerts\Alert_Channel` instances. |
 | `smtp_alert_enabled` | Return `false` to skip the alert for a failed email. Receives `$enabled` and the `Alert`. |
 | `smtp_alert_background` | Return `false` to send the alert right away instead of through WP-Cron. Receives `$background` and the channel ID. |

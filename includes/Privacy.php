@@ -152,7 +152,7 @@ class Privacy {
 					),
 					array(
 						'name'  => __( 'Status', 'smtp' ),
-						'value' => 'sent' === $entry['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ),
+						'value' => self::get_status_label( (string) $entry['status'] ),
 					),
 					array(
 						'name'  => __( 'Error', 'smtp' ),
@@ -243,6 +243,23 @@ class Privacy {
 		}
 
 		return $text;
+	}
+
+	/**
+	 * Returns the label of a log status.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $status Log status.
+	 * @return string Label.
+	 */
+	private static function get_status_label( string $status ): string {
+		$labels = array(
+			'sent'    => __( 'Sent', 'smtp' ),
+			'bounced' => __( 'Bounced', 'smtp' ),
+		);
+
+		return $labels[ $status ] ?? __( 'Failed', 'smtp' );
 	}
 
 	/**

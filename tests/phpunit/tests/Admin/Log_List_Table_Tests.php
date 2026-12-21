@@ -264,4 +264,17 @@ class Log_List_Table_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( '>removed<', $html );
 		$this->assertStringContainsString( '>—<', $html );
 	}
+
+	public function test_bounced_emails_have_their_own_status_and_filter() {
+		$this->add_entry( 'sent', 'Delivered' );
+		$this->add_entry( 'bounced', 'Returned' );
+		$_GET['status'] = 'bounced';
+
+		$html = $this->render_table();
+
+		$this->assertStringContainsString( 'Returned', $html );
+		$this->assertStringNotContainsString( 'Delivered', $html );
+		$this->assertStringContainsString( 'Bounced', $html );
+		$this->assertStringContainsString( 'class="current" aria-current="page"', $html );
+	}
 }

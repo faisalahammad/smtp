@@ -291,4 +291,114 @@ class Brevo_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'mail', $phpmailer->Mailer, 'The Brevo provider must not switch PHPMailer to SMTP.' );
 		$this->assertCount( 1, $this->requests );
 	}
+
+	private function webhook( $body, ?string $authorization = 'Bearer s3cret', string $secret = 's3cret' ) {
+		$request = new WP_REST_Request( 'POST', '/smtp/v1/events/brevo' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( $body ) );
+
+		if ( null !== $authorization ) {
+			$request->set_header( 'authorization', $authorization );
+		}
+
+		return $this->brevo->handle_webhook( $request, array( 'brevo_webhook_secret' => $secret ) );
+	}
+
+	public function test_the_webhook_needs_the_secret() {
+		$event = array(
+			'event' => 'hard_bounce',
+			'email' => 'to@example.org',
+		);
+
+		$this->assertWPError( $this->webhook( $event, null ) );
+		$this->assertWPError( $this->webhook( $event, 'Bearer wrong' ) );
+		$this->assertWPError( $this->webhook( $event, 'Token s3cret' ) );
+		$this->assertWPError( $this->webhook( $event, 'Bearer ', '' ) );
+		$this->assertWPError( $this->webhook( $event, 'Bearer s3cret', '' ) );
+	}
+
+	public function test_the_webhook_accepts_a_bearer_token_or_a_basic_password() {
+		// phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Builds the header of the request.
+		$this->assertIsArray( $this->webhook( array(), 'Bearer s3cret' ) );
+		$this->assertIsArray( $this->webhook( array(), 'bearer s3cret' ) );
+		$this->assertIsArray( $this->webhook( array(), 'Basic ' . base64_encode( 'user:s3cret' ) ) );
+		$this->assertIsArray( $this->webhook( array(), 'Basic ' . base64_encode( ':s3cret' ) ) );
+		$this->assertWPError( $this->webhook( array(), 'Basic ' . base64_encode( 'user:wrong' ) ) );
+		$this->assertWPError( $this->webhook( array(), 'Basic ' . base64_encode( 's3cret' ) ) );
+		// phpcs:enable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+	}
+
+	public function test_the_webhook_turns_brevo_events_into_bounces_and_complaints() {
+		$events = $this->webhook(
+			array(
+				array(
+					'event'  => 'hard_bounce',
+					'email'  => 'one@example.org',
+					'reason' => 'mailbox does not exist',
+				),
+				array(
+					'event' => 'blocked',
+					'email' => 'two@example.org',
+				),
+				array(
+					'event' => 'invalid_email',
+					'email' => 'three@example.org',
+				),
+				array(
+					'event' => 'spam',
+					'email' => 'four@example.org',
+				),
+				array(
+					'event' => 'soft_bounce',
+					'email' => 'five@example.org',
+				),
+				array(
+					'event' => 'delivered',
+					'email' => 'six@example.org',
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				array(
+					'type'      => 'bounce',
+					'recipient' => 'one@example.org',
+					'reason'    => 'mailbox does not exist',
+				),
+				array(
+					'type'      => 'bounce',
+					'recipient' => 'two@example.org',
+					'reason'    => '',
+				),
+				array(
+					'type'      => 'bounce',
+					'recipient' => 'three@example.org',
+					'reason'    => '',
+				),
+				array(
+					'type'      => 'complaint',
+					'recipient' => 'four@example.org',
+					'reason'    => '',
+				),
+			),
+			$events
+		);
+	}
+
+	public function test_the_webhook_ignores_events_that_are_not_well_formed() {
+		$events = $this->webhook(
+			array(
+				'text',
+				array( 'event' => 'hard_bounce' ),
+				array(
+					'event' => 'hard_bounce',
+					'email' => array( 'to@example.org' ),
+				),
+			)
+		);
+
+		$this->assertSame( array(), $events );
+	}
 }
+

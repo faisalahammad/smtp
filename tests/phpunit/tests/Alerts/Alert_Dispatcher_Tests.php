@@ -475,4 +475,45 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		$this->assertCount( 0, $this->fake->sent );
 		$this->assertCount( 1, $other->sent );
 	}
+
+	public function test_a_bounce_is_scheduled_like_a_failure() {
+		$this->enable();
+
+		$this->dispatcher->handle_bounce( 'Bounced after delivery: mailbox full', array( 'a@example.org' ), 'Hello' );
+		$this->run_scheduled_alerts();
+
+		$this->assertCount( 1, $this->fake->sent );
+		$alert = $this->fake->sent[0]['alert'];
+		$this->assertSame( Alert::TYPE_FAILURE, $alert->get_type() );
+		$this->assertSame( 'Bounced after delivery: mailbox full', $alert->get_error() );
+		$this->assertSame( array( 'a@example.org' ), $alert->get_recipients() );
+		$this->assertSame( 'Hello', $alert->get_subject() );
+	}
+
+	public function test_a_bounce_is_throttled_with_the_failures() {
+		$this->enable();
+
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->dispatcher->handle_bounce( 'Bounced after delivery.', array( 'a@example.org' ), 'Hello' );
+
+		$this->assertCount( 1, $this->scheduled_alerts() );
+		$this->assertSame( 1, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+	}
+
+	public function test_a_bounce_can_be_skipped_with_the_enabled_filter() {
+		$this->enable();
+		add_filter( 'smtp_alert_enabled', '__return_false' );
+
+		$this->dispatcher->handle_bounce( 'Bounced after delivery.', array( 'a@example.org' ), 'Hello' );
+
+		$this->assertSame( array(), $this->scheduled_alerts() );
+	}
+
+	public function test_a_bounce_sends_nothing_without_an_active_channel() {
+		$this->enable( false );
+
+		$this->dispatcher->handle_bounce( 'Bounced after delivery.', array( 'a@example.org' ), 'Hello' );
+
+		$this->assertSame( array(), $this->scheduled_alerts() );
+	}
 }

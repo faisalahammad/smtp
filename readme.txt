@@ -170,6 +170,10 @@ SMTP is developed in the open. Bug reports, ideas and pull requests are welcome 
 
 == Changelog ==
 
+= Unreleased =
+
+* Brevo: add a webhook secret to be told when Brevo accepts an email and it bounces later or is reported as spam. The email log marks it as Bounced and the alert channels are told. Developers can add the same to other API providers with the new `webhook` callback and the `smtp_email_bounced` action.
+
 = 1.3.0 =
 
 * Choose how many days email log entries are kept in the Email log tab, with the `SMTP_LOG_RETENTION_DAYS` constant or with `wp smtp settings set log_retention_days=90`. Use `0` to keep them forever.

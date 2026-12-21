@@ -85,8 +85,10 @@ class Provider_Registry {
 			if ( empty( $provider['label'] ) || ! is_string( $provider['label'] ) ) {
 				continue;
 			}
+			// An invalid `webhook` is ignored instead of discarding a provider that otherwise works.
 			$provider['configure'] = $provider['configure'] ?? null;
 			$provider['send']      = $provider['send'] ?? null;
+			$provider['webhook']   = isset( $provider['webhook'] ) && is_callable( $provider['webhook'] ) ? $provider['webhook'] : null;
 			if ( ( null !== $provider['configure'] && ! is_callable( $provider['configure'] ) )
 				|| ( null !== $provider['send'] && ! is_callable( $provider['send'] ) )
 				|| ( null === $provider['configure'] && null === $provider['send'] ) ) {

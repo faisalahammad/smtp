@@ -353,4 +353,35 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( array(), $this->registry->get( 'broken' )['rate_limits'] );
 	}
+
+	public function test_brevo_can_receive_bounce_events() {
+		$provider = $this->registry->get( 'brevo' );
+
+		$this->assertTrue( is_callable( $provider['webhook'] ) );
+		$this->assertSame( 'password', $provider['fields']['brevo_webhook_secret']['type'] );
+		$this->assertSame( 'SMTP_BREVO_WEBHOOK_SECRET', $provider['fields']['brevo_webhook_secret']['constant'] );
+		$this->assertSame( array( 'brevo_api_key' ), $provider['required'] );
+	}
+
+	public function test_providers_have_no_webhook_unless_they_add_one() {
+		$this->assertNull( $this->registry->get( 'smtp' )['webhook'] );
+	}
+
+	public function test_an_invalid_webhook_is_ignored_and_the_provider_is_kept() {
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) {
+				$providers['bad-webhook'] = array(
+					'label'   => 'Bad webhook',
+					'send'    => '__return_true',
+					'webhook' => 'not_a_function',
+				);
+
+				return $providers;
+			}
+		);
+
+		$this->assertIsArray( $this->registry->get( 'bad-webhook' ) );
+		$this->assertNull( $this->registry->get( 'bad-webhook' )['webhook'] );
+	}
 }

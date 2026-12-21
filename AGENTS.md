@@ -36,6 +36,7 @@ smtp/
 │   ├── Migration.php         # One-time import of the legacy SMTP plugin (smtp_options) settings
 │   ├── Mailer.php            # phpmailer_init and wp_mail_from(_name) integration, Transport_PHPMailer swap
 │   ├── Transport_PHPMailer.php # PHPMailer that hands the email to a provider send callback
+│   ├── Bounce_Handler.php    # REST route smtp/v1/events/{provider}: bounce and spam events from a provider webhook
 │   ├── Delivery_Tracker.php  # Detects when another plugin delivers the email instead of this one
 │   ├── Log_Repository.php    # Log table schema (dbDelta) and queries
 │   ├── Log_Settings.php      # Days to keep log entries: constant > saved value (smtp_log_settings) > 30, then the smtp_log_retention_days filter
@@ -93,11 +94,19 @@ A provider is an array registered through the `smtp_providers` filter:
 - `required_if` (array): `field => condition field` pairs. The field must have a value when the condition field is enabled. Generic SMTP uses it for `username` and `password` when `auth` is on.
 - `configure` (callable): receives the `PHPMailer` instance and the resolved field values.
 - `rate_limits` (array, optional): default sending limits. See "Sending limits".
+- `webhook` (callable, optional): for HTTP API providers that report bounces and spam complaints. See "Bounce events".
 - `send` (callable, optional): for HTTP API providers. Receives the `PHPMailer` instance, ready to send, and the resolved field values, delivers the email (with `wp_remote_request()`, using `$phpmailer->Timeout`) and returns `true` or a `WP_Error`. A provider needs `configure`, `send` or both.
 
 `Provider_Registry::get_all()` discards invalid providers. Providers without `send` only configure PHPMailer; they must not send mail themselves.
 
 When a registered provider has `send`, `Mailer::use_transport()` (on the `wp_mail` filter) puts a `Transport_PHPMailer` in the global `$phpmailer`, only when it would be the default instance. It does not read which provider the email uses: `Mailer::configure()` decides that on `phpmailer_init`, after every `wp_mail` callback ran. Without a callback the instance sends like PHPMailer. `wp_mail()` then builds the email as usual, and `Transport_PHPMailer::send()` calls the provider instead of sending it. A `WP_Error` is thrown as a PHPMailer exception, so core fires `wp_mail_failed` and the log and alerts work unchanged. **A `send` callback must never call `wp_mail()`**: `Transport_PHPMailer` fails that email and `use_transport()` gives it a new instance, so the email in progress is not changed. Do not use `pre_wp_mail` for this: core skips its parsing and the success and failure actions.
+
+### Bounce events
+
+- `Bounce_Handler` registers `POST /wp-json/smtp/v1/events/{provider}`. The route has no WordPress user, so authentication is the `permission_callback` (`Bounce_Handler::authenticate()`): it calls the `webhook` callback of the provider for each connection that uses it, with the request and the resolved field values. The callback returns an array of events (`type` `bounce` or `complaint`, `recipient`, optional `reason`) when the request is genuine, and anything else (a `WP_Error`) when it is not. Compare secrets with `hash_equals()`.
+- `Log_Repository::mark_bounced()` changes the newest `sent` entry of the same provider and connection and recipient, up to `smtp_bounce_window` old, to `bounced`. Events with no matching entry are ignored, so mail sent by other tools through the same account never raises an alert.
+- A matched event fires `smtp_email_bounced` and `Alert_Dispatcher::handle_bounce()`, which uses the same filter, throttling and channels as a failed email.
+- Plain SMTP has no webhook: its bounces go to the Return-Path mailbox, which the plugin does not read.
 
 ### Connections
 
@@ -181,6 +190,8 @@ This plugin replaces the SMTP plugin 1.x published under the same slug, so sites
 - `smtp_connection_for_email` (filter): pick the connection an email is sent through. Receives the connection ID (`default`) and the mail data.
 - `smtp_connection_fallback` (action): an email asked for an unknown or incomplete connection and goes through the default one. Receives the ID asked for, the reason (`unknown` or `incomplete`) and the mail data. It does not fire for emails sent while one of its listeners runs.
 - `smtp_timeout` (filter): seconds PHPMailer waits for the SMTP server to connect and to answer each command. Default `15`; `0` or less keeps the PHPMailer default (300). Receives the provider slug.
+- `smtp_email_bounced` (action): a provider reported that an email it accepted bounced or was reported as spam. Receives the event (`type`, `recipient`, `reason`, `error`) and the log entry.
+- `smtp_bounce_window` (filter): seconds after sending during which a bounce is matched to the email. Default 7 days. Receives the provider slug.
 - `smtp_alert_channels` (filter): add alert channels (`Alert_Channel` instances).
 - `smtp_alert_enabled` (filter): return `false` to skip the alert for a failed email. Receives the `Alert`.
 - `smtp_alert_throttle` (filter): seconds between two alerts on the same channel. Default `900`; `0` disables throttling.

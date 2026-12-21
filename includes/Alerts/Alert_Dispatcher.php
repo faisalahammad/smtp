@@ -86,11 +86,39 @@ class Alert_Dispatcher {
 	 * @param \WP_Error $error Error, as passed to `wp_mail_failed`.
 	 */
 	public function handle_failure( $error ) {
-		if ( ! $error instanceof \WP_Error || self::$dispatching || ! $this->settings->is_enabled() ) {
+		if ( ! $error instanceof \WP_Error ) {
 			return;
 		}
 
-		$alert = Alert::from_mail_error( $error );
+		$this->send_alert( Alert::from_mail_error( $error ) );
+	}
+
+	/**
+	 * Sends an alert for an email that the provider accepted and then bounced.
+	 *
+	 * It goes through the same filter, throttling and channels as a failed email.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string   $error      Why the email bounced.
+	 * @param string[] $recipients Address that bounced.
+	 * @param string   $subject    Subject of the email.
+	 */
+	public function handle_bounce( string $error, array $recipients, string $subject ) {
+		$this->send_alert( new Alert( Alert::TYPE_FAILURE, $error, $recipients, $subject ) );
+	}
+
+	/**
+	 * Schedules an alert on every active channel.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param Alert $alert Alert.
+	 */
+	private function send_alert( Alert $alert ) {
+		if ( self::$dispatching || ! $this->settings->is_enabled() ) {
+			return;
+		}
 
 		/**
 		 * Filters whether an alert is sent for a failed email.

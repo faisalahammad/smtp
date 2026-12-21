@@ -294,6 +294,58 @@ class Log_Repository {
 	}
 
 	/**
+	 * Marks the newest sent email to an address as bounced.
+	 *
+	 * Only an entry with the `sent` status of the same provider and connection is changed, and only
+	 * when it is not older than `$max_age` seconds, so a late event cannot rewrite old history.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $email         Address of the bounce.
+	 * @param string $provider      Slug of the provider that delivered the email.
+	 * @param string $connection_id Connection ID, empty for the default connection.
+	 * @param string $error         Reason, stored in the error column.
+	 * @param int    $max_age       Seconds back an email can be matched.
+	 * @return array|null The entry as it was before the update, or null when none matched.
+	 */
+	public function mark_bounced( string $email, string $provider, string $connection_id, string $error, int $max_age ): ?array {
+		global $wpdb;
+
+		$table  = $this->get_table_name();
+		$args   = $this->get_recipient_patterns( $email );
+		$args[] = $provider;
+		$args[] = $connection_id;
+		$args[] = gmdate( 'Y-m-d H:i:s', time() - $max_age );
+
+		// The patterns are loose (a recipient can be one of many), so the rows are checked again below.
+		$items = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per value of get_recipient_patterns(), plus provider, connection and date.
+			$wpdb->prepare(
+				"SELECT * FROM {$table} WHERE (recipient = %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s OR recipient LIKE %s) AND status = 'sent' AND provider = %s AND connection_id = %s AND created_at >= %s ORDER BY id DESC LIMIT 1",
+				$args
+			),
+			ARRAY_A
+		);
+
+		if ( ! is_array( $items ) || array() === $items ) {
+			return null;
+		}
+
+		$entry = $items[0];
+
+		// The status is checked again, so two events for one email cannot both match it.
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table} SET status = 'bounced', error = %s WHERE id = %d AND status = 'sent'",
+				$error,
+				(int) $entry['id']
+			)
+		);
+
+		return 1 === (int) $updated ? $entry : null;
+	}
+
+	/**
 	 * Deletes entries by ID.
 	 *
 	 * @since 1.2.0

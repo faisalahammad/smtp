@@ -178,9 +178,10 @@ class Log_List_Table extends \WP_List_Table {
 		$base    = Admin_Page::get_url( 'log' );
 
 		$statuses = array(
-			''       => __( 'All', 'smtp' ),
-			'sent'   => __( 'Sent', 'smtp' ),
-			'failed' => __( 'Failed', 'smtp' ),
+			''        => __( 'All', 'smtp' ),
+			'sent'    => __( 'Sent', 'smtp' ),
+			'failed'  => __( 'Failed', 'smtp' ),
+			'bounced' => __( 'Bounced', 'smtp' ),
 		);
 
 		$views = array();
@@ -230,7 +231,12 @@ class Log_List_Table extends \WP_List_Table {
 	protected function column_default( $item, $column_name ) {
 		switch ( $column_name ) {
 			case 'status':
-				return esc_html( 'sent' === $item['status'] ? __( 'Sent', 'smtp' ) : __( 'Failed', 'smtp' ) );
+				$labels = array(
+					'sent'    => __( 'Sent', 'smtp' ),
+					'bounced' => __( 'Bounced', 'smtp' ),
+				);
+
+				return esc_html( $labels[ $item['status'] ] ?? __( 'Failed', 'smtp' ) );
 
 			case 'provider':
 				return esc_html( $this->get_provider_label( (string) $item['provider'] ) );
@@ -312,13 +318,13 @@ class Log_List_Table extends \WP_List_Table {
 	 *
 	 * @since 1.2.0
 	 *
-	 * @return string `sent`, `failed` or an empty string.
+	 * @return string `sent`, `failed`, `bounced` or an empty string.
 	 */
 	private function get_current_status(): string {
 		// Read-only filter parameter, no state is changed.
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : '';
 
-		return in_array( $status, array( 'sent', 'failed' ), true ) ? $status : '';
+		return in_array( $status, array( 'sent', 'failed', 'bounced' ), true ) ? $status : '';
 	}
 }

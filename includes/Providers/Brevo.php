@@ -7,6 +7,8 @@
 
 namespace WordPress\SMTP\Providers;
 
+use WordPress\SMTP\Bounce_Handler;
+
 /**
  * Sends email through the Brevo (formerly Sendinblue) transactional email API.
  *
@@ -38,14 +40,25 @@ class Brevo {
 			'description' => __( 'Send through your Brevo account. Uses the Brevo API, so you only need an API key.', 'smtp' ),
 			'required'    => array( 'brevo_api_key' ),
 			'fields'      => array(
-				'brevo_api_key' => array(
+				'brevo_api_key'        => array(
 					'label'       => __( 'API key', 'smtp' ),
 					'type'        => 'password',
 					'constant'    => 'SMTP_BREVO_API_KEY',
 					'description' => __( 'Create it in Brevo under SMTP & API > API keys. The From email must be a sender or domain verified in Brevo.', 'smtp' ),
 				),
+				'brevo_webhook_secret' => array(
+					'label'       => __( 'Webhook secret', 'smtp' ),
+					'type'        => 'password',
+					'constant'    => 'SMTP_BREVO_WEBHOOK_SECRET',
+					'description' => sprintf(
+						/* translators: %s: webhook URL */
+						__( 'Optional. Choose a secret to be told when Brevo accepts an email and it bounces later. In Brevo, add a transactional webhook for Hard bounce, Blocked, Invalid email and Spam that calls %s and sends the secret as a Bearer token.', 'smtp' ),
+						Bounce_Handler::get_url( 'brevo' )
+					),
+				),
 			),
 			'send'        => array( $this, 'send' ),
+			'webhook'     => array( $this, 'handle_webhook' ),
 			// Brevo limits depend on the plan of the account, so none are set by default.
 			'rate_limits' => array(),
 		);
@@ -99,6 +112,85 @@ class Brevo {
 				self::get_error_message( $response, (string) $values['brevo_api_key'] )
 			)
 		);
+	}
+
+	/**
+	 * Turns a Brevo transactional webhook call into events.
+	 *
+	 * The call must carry the webhook secret as a Bearer token, or as the password of HTTP Basic
+	 * authentication, which is what a URL like `https://user:secret@example.com/...` sends. Brevo sends
+	 * a hard bounce, a block or an invalid address as a bounce, and a spam report as a complaint. A soft
+	 * bounce is temporary, so it is not reported.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param \WP_REST_Request $request Request from Brevo.
+	 * @param array            $values  Resolved field values of the connection.
+	 * @return array|\WP_Error Events, or an error when the secret is missing or wrong.
+	 */
+	public function handle_webhook( $request, array $values ) {
+		$secret = (string) ( $values['brevo_webhook_secret'] ?? '' );
+
+		if ( '' === $secret || ! self::has_secret( (string) $request->get_header( 'authorization' ), $secret ) ) {
+			return new \WP_Error( 'smtp_brevo_webhook_unauthorized', __( 'The webhook secret is missing or wrong.', 'smtp' ) );
+		}
+
+		$body = $request->get_json_params();
+		if ( ! is_array( $body ) ) {
+			return array();
+		}
+
+		// One event is an object, and some setups send a list of them.
+		$items  = isset( $body['event'] ) ? array( $body ) : $body;
+		$events = array();
+
+		foreach ( $items as $item ) {
+			if ( ! is_array( $item ) || ! isset( $item['event'], $item['email'] ) || ! is_string( $item['email'] ) ) {
+				continue;
+			}
+
+			if ( in_array( $item['event'], array( 'hard_bounce', 'blocked', 'invalid_email' ), true ) ) {
+				$type = 'bounce';
+			} elseif ( 'spam' === $item['event'] ) {
+				$type = 'complaint';
+			} else {
+				continue;
+			}
+
+			$events[] = array(
+				'type'      => $type,
+				'recipient' => $item['email'],
+				'reason'    => isset( $item['reason'] ) && is_string( $item['reason'] ) ? $item['reason'] : '',
+			);
+		}
+
+		return $events;
+	}
+
+	/**
+	 * Whether an Authorization header carries the secret.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $header Value of the Authorization header.
+	 * @param string $secret Webhook secret.
+	 * @return bool True when the header has the secret as a Bearer token or a Basic password.
+	 */
+	private static function has_secret( string $header, string $secret ): bool {
+		$candidate = '';
+
+		if ( preg_match( '/^Bearer\s+(\S+)$/i', trim( $header ), $matches ) ) {
+			$candidate = $matches[1];
+		} elseif ( preg_match( '/^Basic\s+(\S+)$/i', trim( $header ), $matches ) ) {
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decodes HTTP Basic authentication, not code.
+			$decoded = base64_decode( $matches[1], true );
+
+			if ( false !== $decoded && false !== strpos( $decoded, ':' ) ) {
+				$candidate = substr( $decoded, (int) strpos( $decoded, ':' ) + 1 );
+			}
+		}
+
+		return '' !== $candidate && hash_equals( $secret, $candidate );
 	}
 
 	/**

@@ -92,6 +92,9 @@ class Plugin_Main {
 		$alert_dispatcher->add_hooks();
 		add_action( Microsoft::REFRESH_FAILED_HOOK, array( $alert_dispatcher, 'handle_failure' ) );
 
+		$bounce_handler = new Bounce_Handler( $registry, $connections, $repository, $alert_dispatcher );
+		$bounce_handler->add_hooks();
+
 		// Sites updating from the 1.x plugin never run the activation hook, and cron or front-end
 		// requests send mail without admin_init. Priority 0 creates the table before most mail is sent.
 		// The settings first: they tell a new site from an existing one by the log table version.
