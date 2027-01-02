@@ -1,0 +1,20 @@
+SERVER -> CLIENT: 220 mail.example.com ESMTP
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-mail.example.com
+250-AUTH LOGIN PLAIN
+250 SIZE 10240000
+CLIENT -> SERVER: AUTH LOGIN
+SERVER -> CLIENT: 334 VXNlcm5hbWU6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 334 UGFzc3dvcmQ6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 534-5.7.9 Application-specific password required. Learn more at
+534 5.7.9 https://support.google.com/mail/?p=InvalidSecondFactor
+SMTP ERROR: Password command failed: 534-5.7.9 Application-specific password required. Learn more at
+534 5.7.9 https://support.google.com/mail/?p=InvalidSecondFactor
+SMTP Error: Could not authenticate. Password command failed Application-specific password required. Learn more at
+https://support.google.com/mail/?p=InvalidSecondFactor
+CLIENT -> SERVER: QUIT
+SERVER -> CLIENT: 221 2.0.0 Bye
+SMTP Error: Could not authenticate. Password command failed Application-specific password required. Learn more at
+https://support.google.com/mail/?p=InvalidSecondFactor

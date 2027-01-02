@@ -217,6 +217,68 @@ class Settings_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'from-constant', $this->settings->get( 'token' ) );
 	}
 
+	/**
+	 * @dataProvider data_encryption_constants
+	 */
+	public function test_an_encryption_constant_gives_the_value_phpmailer_expects( string $name, string $value, string $expected ) {
+		if ( ! defined( $name ) ) {
+			define( $name, $value );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) use ( $name ) {
+				$providers['smtp']['fields']['encryption']['constant'] = $name;
+
+				return $providers;
+			}
+		);
+
+		$this->assertSame( $expected, $this->settings->get( 'encryption' ) );
+		$this->assertSame( $expected, $this->settings->get_provider_values()['encryption'] );
+	}
+
+	public function data_encryption_constants(): array {
+		return array(
+			'exact'          => array( 'SMTP_TESTS_ENCRYPTION_EXACT', 'ssl', 'ssl' ),
+			'uppercase TLS'  => array( 'SMTP_TESTS_ENCRYPTION_TLS', 'TLS', 'tls' ),
+			'uppercase SSL'  => array( 'SMTP_TESTS_ENCRYPTION_SSL', 'SSL', 'ssl' ),
+			'uppercase none' => array( 'SMTP_TESTS_ENCRYPTION_NONE', 'None', 'none' ),
+			'spaces'         => array( 'SMTP_TESTS_ENCRYPTION_SPACES', ' ssl ', 'ssl' ),
+			'unknown'        => array( 'SMTP_TESTS_ENCRYPTION_UNKNOWN', 'starttls', 'tls' ),
+			'empty'          => array( 'SMTP_TESTS_ENCRYPTION_EMPTY', '', '' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_checkbox_constants
+	 */
+	public function test_a_checkbox_constant_can_be_a_string( string $name, $value, bool $expected ) {
+		if ( ! defined( $name ) ) {
+			define( $name, $value );
+		}
+
+		add_filter(
+			'smtp_providers',
+			static function ( $providers ) use ( $name ) {
+				$providers['smtp']['fields']['auth']['constant'] = $name;
+
+				return $providers;
+			}
+		);
+
+		$this->assertSame( $expected, $this->settings->get( 'auth' ) );
+	}
+
+	public function data_checkbox_constants(): array {
+		return array(
+			'false as text' => array( 'SMTP_TESTS_CHECKBOX_FALSE', 'false', false ),
+			'zero as text'  => array( 'SMTP_TESTS_CHECKBOX_ZERO', '0', false ),
+			'true as text'  => array( 'SMTP_TESTS_CHECKBOX_TRUE', 'true', true ),
+			'true'          => array( 'SMTP_TESTS_CHECKBOX_BOOL', true, true ),
+		);
+	}
+
 	public function test_is_locked_detects_defined_constants() {
 		$this->add_locked_provider();
 
@@ -482,6 +544,118 @@ class Settings_Tests extends WP_UnitTestCase {
 		$this->assertCount( 1, $errors );
 		$this->assertSame( 'smtp_invalid_port', $errors[0]['code'] );
 		$this->assertStringContainsString( 'between 1 and 65535', $errors[0]['message'] );
+	}
+
+	/**
+	 * @dataProvider data_valid_addresses
+	 *
+	 * @param string $entered  Submitted address.
+	 * @param string $expected Saved address.
+	 */
+	public function test_sanitize_saves_a_valid_address( string $entered, string $expected ) {
+		$clean = $this->settings->sanitize(
+			array(
+				'from_email' => $entered,
+				'reply_to'   => $entered,
+			)
+		);
+
+		$this->assertSame( $expected, $clean['from_email'] );
+		$this->assertSame( $expected, $clean['reply_to'] );
+	}
+
+	public function data_valid_addresses(): array {
+		return array(
+			'plain'        => array( 'Team+news@Example.com', 'Team+news@Example.com' ),
+			'apostrophe'   => array( "o'brien@example.com", "o'brien@example.com" ),
+			'outer spaces' => array( ' team@example.com ', 'team@example.com' ),
+			'xn-- domain'  => array( 'info@xn--mller-kva.example', 'info@xn--mller-kva.example' ),
+			'empty'        => array( '', '' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_unicode_domains
+	 *
+	 * @param string $entered  Submitted address.
+	 * @param string $expected Saved address.
+	 */
+	public function test_sanitize_converts_a_domain_with_special_characters( string $entered, string $expected ) {
+		if ( ! function_exists( 'idn_to_ascii' ) ) {
+			$this->markTestSkipped( 'Needs the PHP extension intl.' );
+		}
+
+		$this->assertSame( $expected, $this->settings->sanitize( array( 'from_email' => $entered ) )['from_email'] );
+	}
+
+	public function data_unicode_domains(): array {
+		return array(
+			'umlaut'            => array( 'info@müller.example', 'info@xn--mller-kva.example' ),
+			'decomposed umlaut' => array( "info@mu\u{0308}ller.example", 'info@xn--mller-kva.example' ),
+			'subdomain'         => array( 'max@例子.example.org', 'max@xn--fsqu00a.example.org' ),
+			'core example'      => array( 'info@grå.org', 'info@xn--gr-zia.org' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_invalid_addresses
+	 *
+	 * @param string $entered Submitted address.
+	 */
+	public function test_sanitize_keeps_the_saved_address_when_the_new_one_is_not_valid( string $entered ) {
+		$GLOBALS['wp_settings_errors'] = array();
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
+		$this->save(
+			array(
+				'provider'   => 'smtp',
+				'from_email' => 'old@example.com',
+				'reply_to'   => 'replies@example.com',
+			)
+		);
+
+		$clean = $this->settings->sanitize(
+			array(
+				'from_email' => $entered,
+				'reply_to'   => $entered,
+			)
+		);
+
+		$this->assertSame( 'old@example.com', $clean['from_email'] );
+		$this->assertSame( 'replies@example.com', $clean['reply_to'] );
+		$this->assertSame( array( 'smtp_invalid_from_email', 'smtp_invalid_reply_to' ), wp_list_pluck( get_settings_errors( Settings::OPTION ), 'code' ) );
+	}
+
+	/**
+	 * Most of these addresses are from the tests of is_email() in WordPress core.
+	 */
+	public function data_invalid_addresses(): array {
+		return array(
+			'umlaut before the @'    => array( 'jürgen@example.org' ),
+			'umlaut on both sides'   => array( 'grå@grå.org' ),
+			'two @'                  => array( 'hi@hi@couc.ou' ),
+			'two @ and a short name' => array( 'a@route.org@b.c' ),
+			'open bracket'           => array( 'h(aj@couc.ou' ),
+			'comment'                => array( '(ab)cd@couc.ou' ),
+			'IP address'             => array( 'to@[192.168.1.1]' ),
+			'invalid UTF-8 name'     => array( "a\x80b@example.com" ),
+			'invalid UTF-8 domain'   => array( "abc@sub.\x80.org" ),
+			'no domain'              => array( 'hi@' ),
+			'no @'                   => array( 'müller.example' ),
+			'line break'             => array( "a\n@example.com" ),
+			'HTML'                   => array( 'team@example.com<script>' ),
+		);
+	}
+
+	public function test_the_error_for_an_address_is_escaped() {
+		$GLOBALS['wp_settings_errors'] = array();
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
+		$this->settings->sanitize( array( 'from_email' => '<img src=x>@example.com' ) );
+
+		$message = get_settings_errors( Settings::OPTION )[0]['message'];
+		$this->assertStringContainsString( '&lt;img src=x&gt;@example.com', $message );
+		$this->assertStringNotContainsString( '<img', $message );
 	}
 
 	public function test_sanitize_does_not_report_an_empty_number() {

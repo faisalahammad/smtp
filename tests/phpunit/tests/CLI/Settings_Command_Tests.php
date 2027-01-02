@@ -338,6 +338,7 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 			'text as number' => array( 'port=abc', 'port' ),
 			'negative'       => array( 'port=-1', 'port' ),
 			'zero'           => array( 'port=0', 'port' ),
+			'empty number'   => array( 'port=', 'port' ),
 			'port too high'  => array( 'port=65536', 'port' ),
 			'email'          => array( 'from_email=nope', 'from_email' ),
 			'checkbox'       => array( 'auth=maybe', 'auth' ),
@@ -362,6 +363,14 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 		$this->run_set( array( 'host=smtp.example.com', 'port=65535' ) );
 
 		$this->assertSame( 65535, $this->settings->get( 'port' ) );
+	}
+
+	public function test_set_can_clear_a_sending_limit() {
+		$this->run_set( array( 'rate_limit_per_hour=100' ) );
+		$this->assertSame( 100, $this->settings->get( 'rate_limit_per_hour' ) );
+
+		$this->run_set( array( 'rate_limit_per_hour=' ) );
+		$this->assertSame( 0, $this->settings->get( 'rate_limit_per_hour' ) );
 	}
 
 	public function test_set_can_clear_the_from_email() {

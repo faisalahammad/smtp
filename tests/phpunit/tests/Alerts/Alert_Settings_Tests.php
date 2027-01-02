@@ -7,6 +7,7 @@
 
 use WordPress\SMTP\Alerts\Alert_Channel_Registry;
 use WordPress\SMTP\Alerts\Alert_Settings;
+use WordPress\SMTP\Alerts\Slack_Channel;
 use WordPress\SMTP\Credentials;
 use WordPress\SMTP\Test_Utils\Alerts\Fake_Channel;
 
@@ -70,7 +71,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 
 	private function save_values() {
 		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'room' => '#saved' ) ) ) );
-		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'saved-token' );
 	}
 
 	public function test_a_defined_constant_overrides_the_saved_values() {
@@ -169,7 +170,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( array( 'enabled' => '0' ), $clean['channels']['fake'] );
-		$this->assertSame( 'saved-token', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertSame( 'saved-token', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 	}
 
 	public function test_sanitize_does_not_remove_a_secret_locked_by_a_constant() {
@@ -178,7 +179,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 
 		$this->settings->sanitize( array( 'channels' => array( 'fake' => array( 'remove_secrets' => array( 'token' => '1' ) ) ) ) );
 
-		$this->assertSame( 'saved-token', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertSame( 'saved-token', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 	}
 
 	public function test_alerts_are_disabled_by_default() {
@@ -244,19 +245,19 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 			),
 			$clean
 		);
-		$this->assertSame( 'secret-token', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertSame( 'secret-token', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 	}
 
 	public function test_an_empty_secret_keeps_the_saved_one() {
-		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'saved-token' );
 
 		$this->settings->sanitize( array( 'channels' => array( 'fake' => array( 'token' => '' ) ) ) );
 
-		$this->assertSame( 'saved-token', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertSame( 'saved-token', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 	}
 
 	public function test_a_secret_is_removed_when_asked() {
-		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'saved-token' );
 
 		$clean = $this->settings->sanitize(
 			array(
@@ -269,12 +270,12 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertSame( '', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertSame( '', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 		$this->assertArrayNotHasKey( 'remove_secrets', $clean['channels']['fake'] );
 	}
 
 	public function test_a_new_secret_wins_over_its_removal() {
-		$this->credentials->set( 'alert_fake_token', 'saved-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'saved-token' );
 
 		$this->settings->sanitize(
 			array(
@@ -287,7 +288,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 			)
 		);
 
-		$this->assertSame( 'new-token', $this->credentials->get( 'alert_fake_token' ) );
+		$this->assertSame( 'new-token', $this->credentials->get( Alert_Settings::get_secret_key( 'fake', 'token' ) ) );
 	}
 
 	public function test_sanitize_ignores_unknown_channels_and_malformed_input() {
@@ -315,7 +316,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 
 	public function test_get_channel_values_resolves_secrets() {
 		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'room' => '#alerts' ) ) ) );
-		$this->credentials->set( 'alert_fake_token', 'secret-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
 
 		$this->assertSame(
 			array(
@@ -339,7 +340,7 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'enabled' => '1' ) ) ) );
 		$this->assertSame( array(), $this->settings->get_active_channels() );
 
-		$this->credentials->set( 'alert_fake_token', 'secret-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
 		$this->assertSame( array( 'fake' => $this->fake ), $this->settings->get_active_channels() );
 
 		update_option( Alert_Settings::OPTION, array( 'channels' => array( 'fake' => array( 'enabled' => '0' ) ) ) );
@@ -355,8 +356,8 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 				return $channels;
 			}
 		);
-		$this->credentials->set( 'alert_fake_token', 'secret-token' );
-		$this->credentials->set( 'alert_other_token', 'other-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
+		$this->credentials->set( Alert_Settings::get_secret_key( 'other', 'token' ), 'other-token' );
 
 		$clean = $this->settings->sanitize(
 			array(
@@ -387,5 +388,64 @@ class Alert_Settings_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( '#alerts', $clean['channels']['fake']['room'] );
 		$this->assertSame( '0', $clean['channels']['fake']['enabled'] );
+	}
+
+	private function colliding_channel(): Fake_Channel {
+		$channel = new class( 'slack_webhook' ) extends Fake_Channel {
+			public function get_fields(): array {
+				return array( 'url' => array( 'type' => 'password' ) );
+			}
+		};
+
+		add_filter(
+			'smtp_alert_channels',
+			function () use ( $channel ) {
+				return array( new Slack_Channel(), $channel );
+			},
+			20
+		);
+
+		return $channel;
+	}
+
+	public function test_channels_with_an_underscore_in_the_id_do_not_share_secrets() {
+		$other = $this->colliding_channel();
+
+		$this->settings->sanitize( array( 'channels' => array( 'slack_webhook' => array( 'url' => 'other-secret' ) ) ) );
+
+		$this->assertSame( '', $this->settings->get_channel_values( new Slack_Channel() )['webhook_url'] );
+		$this->assertSame( 'other-secret', $this->settings->get_channel_values( $other )['url'] );
+	}
+
+	public function test_a_secret_saved_under_the_old_key_is_moved() {
+		$this->credentials->set( 'alert_fake_token', 'old-token' );
+
+		$this->assertSame( 'old-token', $this->settings->get_channel_values( $this->fake )['token'] );
+		$this->assertSame( array( 'alert:fake:token' ), $this->credentials->get_keys( 'alert' ) );
+	}
+
+	public function test_an_old_key_shared_by_two_channels_goes_to_the_first_one() {
+		$other = $this->colliding_channel();
+		$this->credentials->set( 'alert_slack_webhook_url', 'slack-secret' );
+
+		$this->assertSame( '', $this->settings->get_channel_values( $other )['url'] );
+		$this->assertSame( 'slack-secret', $this->settings->get_channel_values( new Slack_Channel() )['webhook_url'] );
+		$this->assertSame( '', $this->settings->get_channel_values( $other )['url'] );
+	}
+
+	public function test_the_old_key_does_not_overwrite_a_newer_secret() {
+		$this->credentials->set( 'alert:fake:token', 'new-token' );
+		$this->credentials->set( 'alert_fake_token', 'old-token' );
+
+		$this->assertSame( 'new-token', $this->settings->get_channel_values( $this->fake )['token'] );
+		$this->assertSame( '', $this->credentials->get( 'alert_fake_token' ) );
+	}
+
+	public function test_removing_a_secret_saved_under_the_old_key_removes_it_for_good() {
+		$this->credentials->set( 'alert_fake_token', 'old-token' );
+
+		$this->settings->sanitize( array( 'channels' => array( 'fake' => array( 'remove_secrets' => array( 'token' => '1' ) ) ) ) );
+
+		$this->assertSame( '', $this->settings->get_channel_values( $this->fake )['token'] );
 	}
 }

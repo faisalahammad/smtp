@@ -121,6 +121,32 @@ class Credentials {
 	}
 
 	/**
+	 * Moves a secret to another key in one write, so a failure keeps it under the old one.
+	 *
+	 * A secret already stored under the new key is kept, and the old one is dropped.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $old_key Current key.
+	 * @param string $new_key New key.
+	 */
+	public function rename( string $old_key, string $new_key ) {
+		$secrets = self::read_fresh();
+
+		if ( ! array_key_exists( $old_key, $secrets ) || $old_key === $new_key ) {
+			return;
+		}
+
+		if ( ! isset( $secrets[ $new_key ] ) || '' === $secrets[ $new_key ] ) {
+			$secrets[ $new_key ] = $secrets[ $old_key ];
+		}
+
+		unset( $secrets[ $old_key ] );
+
+		update_option( self::OPTION, $secrets, false );
+	}
+
+	/**
 	 * Returns the keys of the stored secrets that start with a prefix.
 	 *
 	 * @since 1.3.0

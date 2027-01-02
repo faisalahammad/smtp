@@ -281,6 +281,28 @@ class Microsoft_Tests extends WP_UnitTestCase {
 		$this->assertSame( 1, preg_match( '//u', $mailer->ErrorInfo ), 'The error is not valid UTF-8.' );
 	}
 
+	public function test_the_cut_does_not_depend_on_the_encoding_of_the_site() {
+		$encoding = mb_internal_encoding();
+		mb_internal_encoding( 'ISO-8859-1' );
+
+		try {
+			$this->responses[ Microsoft::SEND_URL ] = array(
+				array(
+					'response' => array( 'code' => 502 ),
+					'body'     => '<p>a' . str_repeat( 'é', 300 ) . '</p>',
+				),
+			);
+
+			list( $sent, $mailer ) = $this->send();
+		} finally {
+			mb_internal_encoding( $encoding );
+		}
+
+		$this->assertFalse( $sent );
+		$this->assertStringContainsString( 'Microsoft refused the email (HTTP 502): a' . str_repeat( 'é', 199 ), $mailer->ErrorInfo );
+		$this->assertSame( 1, preg_match( '//u', $mailer->ErrorInfo ), 'The error is not valid UTF-8.' );
+	}
+
 	public function test_an_unauthorized_answer_drops_the_cached_token() {
 		$this->responses[ Microsoft::SEND_URL ] = array(
 			self::response( 401, array( 'error' => array( 'message' => 'Invalid Credentials' ) ) ),

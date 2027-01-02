@@ -76,6 +76,9 @@ interface Alert_Channel {
 	/**
 	 * Delivers an alert.
 	 *
+	 * After an error, the next alert reports the failures of this one again. A channel with several
+	 * recipients sets `partial` to true in the error data when some of them received the alert.
+	 *
 	 * @since 1.2.0
 	 *
 	 * @param Alert    $alert  Alert to deliver.

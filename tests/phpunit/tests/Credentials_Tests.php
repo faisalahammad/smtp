@@ -206,4 +206,19 @@ class Credentials_Tests extends WP_UnitTestCase {
 		$this->assertSame( array( 'token_a', 'token_b' ), $this->credentials->get_keys( 'token_' ) );
 		$this->assertSame( array(), $this->credentials->get_keys( 'missing_' ) );
 	}
+
+	public function test_rename_moves_a_secret_and_keeps_a_newer_one() {
+		$credentials = new Credentials();
+		$credentials->set( 'old', 'first' );
+
+		$credentials->rename( 'old', 'new' );
+		$credentials->rename( 'missing', 'new' );
+
+		$this->assertSame( array( 'new' => 'first' ), get_option( Credentials::OPTION ) );
+
+		$credentials->set( 'old', 'stale' );
+		$credentials->rename( 'old', 'new' );
+
+		$this->assertSame( array( 'new' => 'first' ), get_option( Credentials::OPTION ) );
+	}
 }

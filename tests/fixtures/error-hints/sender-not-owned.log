@@ -1,0 +1,19 @@
+SERVER -> CLIENT: 220 mail.example.com ESMTP
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-mail.example.com
+250-AUTH LOGIN PLAIN
+250 SIZE 10240000
+CLIENT -> SERVER: AUTH LOGIN
+SERVER -> CLIENT: 334 VXNlcm5hbWU6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 334 UGFzc3dvcmQ6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 235 2.7.0 Authentication successful
+CLIENT -> SERVER: MAIL FROM:<from@example.com>
+SERVER -> CLIENT: 250 2.1.0 OK
+CLIENT -> SERVER: RCPT TO:<to@example.com>
+SERVER -> CLIENT: 553 5.7.1 <from@example.com>: Sender address rejected: not owned by user user@example.com
+SMTP ERROR: RCPT TO command failed: 553 5.7.1 <from@example.com>: Sender address rejected: not owned by user user@example.com
+CLIENT -> SERVER: QUIT
+SERVER -> CLIENT: 221 2.0.0 Bye
+SMTP Error: The following recipients failed: to@example.com: <from@example.com>: Sender address rejected: not owned by user user@example.com

@@ -22,21 +22,121 @@ class Error_Hints_Tests extends WP_UnitTestCase {
 			'wrong login'       => array( "CLIENT -> SERVER: AUTH CRAM-MD5\nSERVER -> CLIENT: 334 PDEuNj4=\nCLIENT -> SERVER: [credentials hidden]\nSERVER -> CLIENT: 535 5.7.8 Authentication failed\nSMTP ERROR: Username command failed: 535 5.7.8 Authentication failed\nSMTP Error: Could not authenticate.", 'rejected the login' ),
 			'starttls required' => array( "CLIENT -> SERVER: AUTH LOGIN\nSERVER -> CLIENT: 530 5.7.0 Must issue a STARTTLS command first.\nSMTP ERROR: AUTH command failed: 530 5.7.0 Must issue a STARTTLS command first.", 'only accepts a login' ),
 			'encryption needed' => array( "CLIENT -> SERVER: AUTH PLAIN\nSERVER -> CLIENT: 538 5.7.11 Encryption required for requested authentication mechanism\nSMTP ERROR: AUTH command failed: 538 5.7.11 Encryption required for requested authentication mechanism", 'only accepts a login' ),
-			'app password'      => array( 'SMTP ERROR: Password command failed: 534-5.7.9 Application-specific password required', 'rejected the login' ),
+			'app password'      => array( 'SMTP ERROR: Password command failed: 534-5.7.9 Application-specific password required', 'Google blocked the login' ),
 			'unknown host'      => array( 'SMTP ERROR: Failed to connect to server: php_network_getaddresses: getaddrinfo failed: Name or service not known (0)', 'could not be found' ),
 			'refused'           => array( 'SMTP ERROR: Failed to connect to server: Connection refused (111)', 'could not be reached' ),
 			'timeout'           => array( 'SMTP ERROR: Failed to connect to server: Connection timed out (110)', 'could not be reached' ),
 			'no starttls'       => array( "CLIENT -> SERVER: STARTTLS\nSERVER -> CLIENT: 502 5.5.1 Not implemented\nSMTP ERROR: STARTTLS command failed: 502 5.5.1 Not implemented", 'could not be set up' ),
 			'handshake failed'  => array( "CLIENT -> SERVER: STARTTLS\nSERVER -> CLIENT: 220 2.0.0 Ready to start TLS\nSMTP Error: Could not connect to SMTP host.", 'could not be set up' ),
-			'ssl cert failed'   => array( 'SMTP ERROR: Failed to connect to server: stream_socket_client(): SSL operation failed with code 1. OpenSSL Error messages: error:1416F086:SSL routines:tls_process_server_certificate:certificate verify failed (0)', 'could not be set up' ),
-			'self-signed cert'  => array( 'SMTP ERROR: Failed to connect to server: stream_socket_client(): SSL operation failed with code 1. OpenSSL Error messages: error:1416F086:SSL routines:tls_process_server_certificate:certificate verify failed: self-signed certificate (0)', 'could not be set up' ),
-			'hostname mismatch' => array( "SMTP ERROR: Failed to connect to server: stream_socket_client(): Peer certificate CN=`example.com' did not match expected CN=`smtp.example.com' (0)", 'could not be set up' ),
+			'ssl cert failed'   => array( 'SMTP ERROR: Failed to connect to server: stream_socket_client(): SSL operation failed with code 1. OpenSSL Error messages: error:1416F086:SSL routines:tls_process_server_certificate:certificate verify failed (0)', 'could not be verified' ),
+			'self-signed cert'  => array( 'SMTP ERROR: Failed to connect to server: stream_socket_client(): SSL operation failed with code 1. OpenSSL Error messages: error:1416F086:SSL routines:tls_process_server_certificate:certificate verify failed: self-signed certificate (0)', 'could not be verified' ),
+			'hostname mismatch' => array( "SMTP ERROR: Failed to connect to server: stream_socket_client(): Peer certificate CN=`example.com' did not match expected CN=`smtp.example.com' (0)", 'could not be verified' ),
 			'crypto failed'     => array( 'SMTP Error: Could not connect to SMTP host. stream_socket_enable_crypto(): Failed to enable crypto', 'could not be set up' ),
 			'sender rejected'   => array( 'SMTP ERROR: MAIL FROM command failed: 550 5.7.1 Sender not verified', 'rejected the sender' ),
 			'recipient refused' => array( 'SMTP ERROR: RCPT TO command failed: 550 5.1.1 User unknown', 'rejected the recipient' ),
 			'message refused'   => array( 'SMTP ERROR: DATA END command failed: 554 5.7.1 Message rejected', 'rejected the message' ),
 			'mail() failed'     => array( "Sending with mail()\nSendmail path: /usr/sbin/sendmail\nResult: false", 'default WordPress mailer' ),
 		);
+	}
+
+	/**
+	 * @dataProvider data_fixtures
+	 */
+	public function test_get_explains_a_captured_log( string $fixture, string $expected ) {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+		$log = file_get_contents( dirname( __DIR__, 2 ) . "/fixtures/error-hints/$fixture.log" );
+
+		$this->assertStringContainsString( $expected, Error_Hints::get( $log ) );
+	}
+
+	public function data_fixtures(): array {
+		return array(
+			'google sign-in'        => array( 'google-signin', 'Google blocked the login' ),
+			'google blocked'        => array( 'google-blocked', 'Google blocked the login' ),
+			'certificate'           => array( 'certificate', 'could not be verified' ),
+			'auth not offered'      => array( 'auth-not-offered', 'does not offer a login' ),
+			'rate limited'          => array( 'rate-limited', 'limiting how fast' ),
+			'rate limited greeting' => array( 'rate-limited-greeting', 'limiting how fast' ),
+			'greylisted'            => array( 'temporary-450', 'temporary error' ),
+			'temporary problem'     => array( 'temporary-451', 'temporary error' ),
+			'relay denied'          => array( 'relay-denied', 'will not relay' ),
+			'sender not owned'      => array( 'sender-not-owned', 'not allowed to send from' ),
+			'message too large'     => array( 'too-large', 'too large' ),
+			'spam or policy'        => array( 'spam-policy', 'spam or against a policy' ),
+		);
+	}
+
+	public function test_get_blames_the_recipient_when_its_mailbox_is_full() {
+		$log = 'SMTP ERROR: RCPT TO command failed: 552 5.2.2 Mailbox full';
+
+		$this->assertStringContainsString( 'rejected the recipient', Error_Hints::get( $log ) );
+	}
+
+	public function test_get_does_not_blame_the_size_when_the_mailbox_is_full() {
+		$log = 'SMTP ERROR: DATA END command failed: 552 5.2.2 Mailbox full';
+
+		$this->assertStringContainsString( 'rejected the message', Error_Hints::get( $log ) );
+	}
+
+	public function test_get_needs_a_sign_of_rate_limiting_in_a_421_reply() {
+		$log = 'SMTP ERROR: MAIL FROM command failed: 421 4.3.2 Service shutting down';
+
+		$this->assertStringContainsString( 'temporary error', Error_Hints::get( $log ) );
+	}
+
+	// The email log rebuilds a failed login from the error message, so both lines can be present.
+	public function test_get_prefers_the_missing_login_offer_over_the_rejected_login() {
+		$log = "SMTP Error: Could not authenticate. Authentication is not allowed at this stage\ncommand failed: 535";
+
+		$this->assertStringContainsString( 'does not offer a login', Error_Hints::get( $log ) );
+	}
+
+	public function test_get_uses_a_rule_added_with_the_filter() {
+		add_filter(
+			'smtp_error_hints',
+			static function ( array $rules ) {
+				array_unshift(
+					$rules,
+					array(
+						'id'    => 'quota',
+						'regex' => '/quota exceeded/',
+						'hint'  => 'Your quota is used up.',
+					)
+				);
+
+				return $rules;
+			}
+		);
+
+		$this->assertSame( 'Your quota is used up.', Error_Hints::get( 'SMTP ERROR: MAIL FROM command failed: 550 quota exceeded' ) );
+	}
+
+	public function test_get_skips_malformed_rules() {
+		add_filter(
+			'smtp_error_hints',
+			static function ( array $rules ) {
+				array_unshift(
+					$rules,
+					'not a rule',
+					array( 'regex' => '/./' ),
+					array( 'hint' => 'No regex.' ),
+					array(
+						'regex' => array(),
+						'hint'  => 'Not a string.',
+					)
+				);
+
+				return $rules;
+			}
+		);
+
+		$this->assertStringContainsString( 'rejected the sender', Error_Hints::get( 'SMTP ERROR: MAIL FROM command failed: 550 No' ) );
+	}
+
+	public function test_get_returns_nothing_when_the_filter_returns_no_rules() {
+		add_filter( 'smtp_error_hints', '__return_null' );
+
+		$this->assertSame( '', Error_Hints::get( 'SMTP ERROR: MAIL FROM command failed: 550 No' ) );
 	}
 
 	/**

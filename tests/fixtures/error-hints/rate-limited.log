@@ -1,0 +1,19 @@
+SERVER -> CLIENT: 220 mail.example.com ESMTP
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-mail.example.com
+250-AUTH LOGIN PLAIN
+250 SIZE 10240000
+CLIENT -> SERVER: AUTH LOGIN
+SERVER -> CLIENT: 334 VXNlcm5hbWU6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 334 UGFzc3dvcmQ6
+CLIENT -> SERVER: [credentials hidden]
+SERVER -> CLIENT: 235 2.7.0 Authentication successful
+CLIENT -> SERVER: MAIL FROM:<from@example.com>
+SERVER -> CLIENT: 421 4.7.0 Too many connections, try again later
+SMTP ERROR: MAIL FROM command failed: 421 4.7.0 Too many connections, try again later
+The following From address failed: from@example.com : MAIL FROM command failed,Too many connections, try again later
+,421,4.7.0 SMTP server error: MAIL FROM command failed Detail: Too many connections, try again later
+ SMTP code: 421 Additional SMTP info: 4.7.0
+CLIENT -> SERVER: QUIT
+SERVER -> CLIENT: 221 2.0.0 Bye

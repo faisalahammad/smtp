@@ -1,0 +1,9 @@
+SERVER -> CLIENT: 220 mail.example.com ESMTP
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-mail.example.com
+250-STARTTLS
+250 SIZE 10240000
+SMTP Error: Could not authenticate. Authentication is not allowed at this stage
+CLIENT -> SERVER: QUIT
+SERVER -> CLIENT: 221 2.0.0 Bye
+SMTP Error: Could not authenticate. Authentication is not allowed at this stage

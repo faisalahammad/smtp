@@ -212,7 +212,33 @@ class Discord_Channel extends Http_Channel {
 	 * @return int Length.
 	 */
 	private static function length( string $text ): int {
-		return (int) ( strlen( mb_convert_encoding( $text, 'UTF-16LE', 'UTF-8' ) ) / 2 );
+		if ( function_exists( 'mb_convert_encoding' ) ) {
+			return (int) ( strlen( mb_convert_encoding( $text, 'UTF-16LE', 'UTF-8' ) ) / 2 );
+		}
+
+		return self::length_without_mbstring( $text );
+	}
+
+	/**
+	 * Counts the length of a text in UTF-16 units without mbstring.
+	 *
+	 * A character outside the Basic Multilingual Plane takes two UTF-16 units. Invalid UTF-8 falls
+	 * back to the byte count, which is never less than the UTF-16 length.
+	 *
+	 * @since 1.3.1
+	 *
+	 * @param string $text Text.
+	 * @return int Length.
+	 */
+	private static function length_without_mbstring( string $text ): int {
+		$characters    = preg_match_all( '/./us', $text );
+		$supplementary = preg_match_all( '/[\x{10000}-\x{10FFFF}]/u', $text );
+
+		if ( false === $characters || false === $supplementary ) {
+			return strlen( $text );
+		}
+
+		return $characters + $supplementary;
 	}
 
 	/**

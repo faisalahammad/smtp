@@ -26,9 +26,10 @@ Constants defined in `wp-config.php` override the saved value and lock the field
 |---|---|
 | `SMTP_HOST` | Host |
 | `SMTP_PORT` | Port |
-| `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`) |
+| `SMTP_ENCRYPTION` | Encryption (`none`, `ssl` or `tls`, in any case). An unknown value counts as `tls` |
 | `SMTP_USER` | Username |
 | `SMTP_PASSWORD` | Password |
+| `SMTP_AUTH` | Authentication, on by default. Set it to `false` for a server that needs no login |
 | `SMTP_FROM_EMAIL` | From email |
 | `SMTP_SLACK_WEBHOOK_URL` | Slack webhook URL (Alerts tab) |
 | `SMTP_WHATSAPP_ACCESS_TOKEN` | WhatsApp access token (Alerts tab) |
@@ -295,12 +296,15 @@ Like saving the admin form, `settings set` saves every field, so afterwards `sta
 
 Passwords cannot be passed as arguments, since those end up in the shell history. Use `password=-` to read the value from STDIN, or to get a hidden prompt in a terminal. Passwords are never printed, and they are removed from the output of `--connection-log`.
 
+An empty value clears a sending limit, for example `rate_limit_per_hour=`, so the default of the provider is used again.
+
 Use `--remove-secret=password` to delete a saved password. It accepts the keys of password settings, separated by commas, and can be combined with other settings. It fails for a password set by a constant, and for a password that the same command sets.
 
 ## Other filters
 
 | Filter | Description |
 |---|---|
+| `smtp_error_hints` | Add, replace or remove the rules that explain a failed email. Each rule has an `id`, a `regex` checked against the connection log (in the email log, against the logged error message) and a `hint`. The first match wins. |
 | `smtp_log_enabled` | Return `false` to skip logging an email. Receives `$enabled`, `$mail_data` and `$status` (`sent` or `failed`). |
 | `smtp_log_store_content` | Return `false` to log an email without its message body. Runs only when Store email content would store it, and cannot allow an email with a login link. Receives `$store`, `$mail_data` and `$status`. |
 | `smtp_log_retention_days` | Number of days log entries are kept. Default `30`. A value of `0` or less disables the purge. |
@@ -333,7 +337,7 @@ This plugin replaces the SMTP plugin by Sorin Iclanzan (1.x) that was published 
 
 ## Email log
 
-Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and send time. Headers and attachments are never stored. The message body is stored only when Store email content is set to failed or all emails in the Settings tab, with the `SMTP_LOG_CONTENT` constant (`off`, `failed` or `all`) or `wp smtp settings set log_content=failed`. It is off by default, and emails with a login link never have their body stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
+Every email sent with `wp_mail()` is logged in the `{prefix}smtp_logs` table with its recipient, Cc, Bcc, Reply-To, From, subject, status, error, provider, connection, content type, Message-ID and how long sending took. Headers and attachments are never stored. The message body is stored only when Store email content is set to failed or all emails in the Settings tab, with the `SMTP_LOG_CONTENT` constant (`off`, `failed` or `all`) or `wp smtp settings set log_content=failed`. It is off by default, and emails with a login link never have their body stored. A daily cron event (`smtp_purge_logs`) deletes old entries. The privacy export and eraser find an address in the recipient, Cc, Bcc, Reply-To and From. For a From or Reply-To address that a connection is set up with, only the recipient, Cc and Bcc are searched, so a request from the site owner does not take the whole log.
 
 ## Alerts
 

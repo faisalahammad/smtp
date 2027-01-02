@@ -171,6 +171,13 @@ class Alert_Dispatcher {
 		if ( is_wp_error( $result ) ) {
 			$state['last_error']      = sanitize_text_field( $result->get_error_message() );
 			$state['last_error_time'] = time();
+
+			// Nobody received this alert, so the next one reports its failures too. When a part of the
+			// recipients did receive it, counting them again would give those a wrong number.
+			$error_data = $result->get_error_data();
+			if ( ! is_array( $error_data ) || empty( $error_data['partial'] ) ) {
+				$state['suppressed'] += $alert->get_failures();
+			}
 		} else {
 			$state['last_error']      = '';
 			$state['last_error_time'] = 0;

@@ -56,7 +56,7 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 		);
 
 		if ( $configured ) {
-			( new Credentials() )->set( 'alert_fake_token', 'secret-token' );
+			( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
 		}
 	}
 
@@ -267,13 +267,32 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 	public function test_a_failed_channel_still_throttles_the_next_failure() {
 		$this->enable();
 
-		$this->fake->result = new WP_Error( 'down', 'Twilio did not accept one message.' );
+		$this->fake->result = new WP_Error( 'down', 'Twilio did not accept one message.', array( 'partial' => true ) );
 		$this->dispatcher->handle_failure( $this->mail_error() );
 		$this->dispatcher->handle_failure( $this->mail_error() );
 		$this->run_scheduled_alerts();
 
 		$this->assertCount( 1, $this->fake->sent );
 		$this->assertSame( 1, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+	}
+
+	public function test_the_failures_of_an_undelivered_alert_are_reported_in_the_next_one() {
+		$this->enable();
+
+		$this->fake->result = new WP_Error( 'down', 'Slack is down' );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
+
+		$this->assertSame( 2, $this->dispatcher->get_state( 'fake' )['suppressed'] );
+
+		$this->fake->result = true;
+		add_filter( 'smtp_alert_throttle', '__return_zero' );
+		$this->dispatcher->handle_failure( $this->mail_error() );
+		$this->run_scheduled_alerts();
+
+		$this->assertSame( 3, $this->fake->sent[1]['alert']->get_failures() );
+		$this->assertSame( 0, $this->dispatcher->get_state( 'fake' )['suppressed'] );
 	}
 
 	public function test_a_delivery_error_is_recorded_and_cleared_by_the_next_success() {
@@ -413,8 +432,8 @@ class Alert_Dispatcher_Tests extends WP_UnitTestCase {
 				),
 			)
 		);
-		( new Credentials() )->set( 'alert_fake_token', 'secret-token' );
-		( new Credentials() )->set( 'alert_other_token', 'other-token' );
+		( new Credentials() )->set( Alert_Settings::get_secret_key( 'fake', 'token' ), 'secret-token' );
+		( new Credentials() )->set( Alert_Settings::get_secret_key( 'other', 'token' ), 'other-token' );
 
 		return $other;
 	}

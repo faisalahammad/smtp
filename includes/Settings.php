@@ -278,6 +278,7 @@ class Settings {
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Accepts `remove_secrets`.
+	 * @since 1.4.0 Keeps the saved email address when the submitted one is not valid.
 	 *
 	 * @param mixed $input Submitted settings.
 	 * @return array Sanitized settings.
@@ -331,7 +332,15 @@ class Settings {
 					break;
 
 				case 'email':
-					$clean[ $key ] = is_string( $raw ) ? sanitize_email( $raw ) : '';
+					$email = $this->validate_email( is_string( $raw ) ? $raw : '' );
+
+					// An invalid address keeps the current one, it is never saved as a different address.
+					if ( null === $email ) {
+						$email = (string) ( $this->get_saved_options()[ $key ] ?? '' );
+						$this->report_invalid_email( $key, $field, (string) $raw );
+					}
+
+					$clean[ $key ] = $email;
 					break;
 
 				default:
@@ -536,7 +545,9 @@ class Settings {
 	 */
 	private function resolve( string $key, array $field ) {
 		if ( $this->is_locked( $field ) ) {
-			return $this->cast( constant( $field['constant'] ), $field );
+			$value = $this->cast( constant( $field['constant'] ), $field );
+
+			return 'select' === $field['type'] ? self::match_option( $value, $field ) : $value;
 		}
 
 		if ( 'password' === $field['type'] ) {
@@ -552,6 +563,32 @@ class Settings {
 	}
 
 	/**
+	 * Returns the option of a select field that a constant stands for.
+	 *
+	 * Constants skip sanitize(), and PHPMailer compares the encryption with `ssl` and `tls` exactly: any
+	 * other text, like `TLS`, only encrypts when the server offers it, and sends the password either way.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $value Value of the constant.
+	 * @param array  $field Normalized field.
+	 * @return string Matching option, ignoring case. An empty value is kept, any other one gives the default.
+	 */
+	private static function match_option( string $value, array $field ): string {
+		if ( '' === $value || isset( $field['options'][ $value ] ) ) {
+			return $value;
+		}
+
+		foreach ( array_keys( $field['options'] ) as $option ) {
+			if ( 0 === strcasecmp( (string) $option, trim( $value ) ) ) {
+				return (string) $option;
+			}
+		}
+
+		return (string) $field['default'];
+	}
+
+	/**
 	 * Casts a value to the type of its field.
 	 *
 	 * @since 1.2.0
@@ -563,7 +600,8 @@ class Settings {
 	private function cast( $value, array $field ) {
 		switch ( $field['type'] ) {
 			case 'checkbox':
-				return (bool) $value;
+				// A constant can be the string "false", for example when it comes from an environment variable.
+				return wp_validate_boolean( $value );
 			case 'number':
 				return (int) $value;
 			default:
@@ -583,6 +621,72 @@ class Settings {
 	 * @param array  $field Normalized field.
 	 */
 	private function report_reset( string $key, array $field ) {
+		$message = (int) $field['max'] > 0
+			/* translators: 1: field label, 2: highest allowed number, 3: default value */
+			? sprintf( __( '%1$s must be a number between 1 and %2$d, so it was reset to %3$s.', 'smtp' ), $field['label'], (int) $field['max'], (string) $field['default'] )
+			/* translators: 1: field label, 2: default value */
+			: sprintf( __( '%1$s must be a positive number, so it was reset to %2$s.', 'smtp' ), $field['label'], (string) $field['default'] );
+
+		$this->report_error( $key, $message );
+	}
+
+	/**
+	 * Returns an email address the way it is saved, or null when it is not valid.
+	 *
+	 * This does not use sanitize_email(), which removes characters it does not know. The result
+	 * can be a different, valid address.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $raw Submitted address.
+	 * @return string|null Address with its domain in ASCII, an empty string when none was submitted, or null when it is not valid.
+	 */
+	private function validate_email( string $raw ): ?string {
+		$email = trim( $raw );
+
+		if ( '' === $email ) {
+			return '';
+		}
+
+		$at     = (int) strrpos( $email, '@' );
+		$domain = substr( $email, $at + 1 );
+
+		// A domain with special characters is saved in the form that is used in the DNS, with an `xn--` label.
+		if ( $at > 0 && preg_match( '/[^\x00-\x7F]/', $domain ) && function_exists( 'idn_to_ascii' ) ) {
+			$email = substr( $email, 0, $at + 1 ) . idn_to_ascii( $domain, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46 );
+		}
+
+		// is_email() accepts a line break before the @.
+		return ! preg_match( '/\s/', $email ) && is_email( $email ) ? $email : null;
+	}
+
+	/**
+	 * Tells that an email address is not valid, so the saved one was kept.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $key   Field key.
+	 * @param array  $field Normalized field.
+	 * @param string $raw   Submitted address.
+	 */
+	private function report_invalid_email( string $key, array $field, string $raw ) {
+		$this->report_error(
+			$key,
+			/* translators: 1: field label, 2: submitted email address */
+			sprintf( __( '%1$s was not changed, because "%2$s" is not a valid email address.', 'smtp' ), $field['label'], esc_html( $raw ) )
+		);
+	}
+
+	/**
+	 * Adds a settings error for a field, once per request.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $key     Field key.
+	 * @param string $message Error message, already escaped.
+	 */
+	private function report_error( string $key, string $message ) {
+		// The function only exists in the admin.
 		if ( ! function_exists( 'add_settings_error' ) ) {
 			return;
 		}
@@ -593,12 +697,6 @@ class Settings {
 				return;
 			}
 		}
-
-		$message = (int) $field['max'] > 0
-			/* translators: 1: field label, 2: highest allowed number, 3: default value */
-			? sprintf( __( '%1$s must be a number between 1 and %2$d, so it was reset to %3$s.', 'smtp' ), $field['label'], (int) $field['max'], (string) $field['default'] )
-			/* translators: 1: field label, 2: default value */
-			: sprintf( __( '%1$s must be a positive number, so it was reset to %2$s.', 'smtp' ), $field['label'], (string) $field['default'] );
 
 		add_settings_error( self::OPTION, $code, $message );
 	}

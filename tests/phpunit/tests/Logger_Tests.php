@@ -619,7 +619,7 @@ class Logger_Tests extends WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( 'Top secret body', wp_json_encode( $entry ) );
 		$this->assertStringNotContainsString( 'X-Secret', wp_json_encode( $entry ) );
-		$this->assertNull( $entry['message'] );
+		$this->assertArrayNotHasKey( 'message', $entry );
 		$this->assertNull( $entry['headers'] );
 	}
 

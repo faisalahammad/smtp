@@ -71,6 +71,19 @@ class Alert_Message_Tests extends WP_UnitTestCase {
 		$this->assertSame( $expected, Alert_Message::truncate( $text, $limit ) );
 	}
 
+	public function test_truncate_does_not_depend_on_the_encoding_of_the_site() {
+		$encoding = mb_internal_encoding();
+		mb_internal_encoding( 'ISO-8859-1' );
+
+		try {
+			$truncated = Alert_Message::truncate( 'a' . str_repeat( 'é', 10 ), 5 );
+		} finally {
+			mb_internal_encoding( $encoding );
+		}
+
+		$this->assertSame( 'a' . str_repeat( 'é', 3 ) . '…', $truncated );
+	}
+
 	public function data_truncate() {
 		return array(
 			'shorter'   => array( 'abc', 5, 'abc' ),

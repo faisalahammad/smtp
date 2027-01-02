@@ -94,6 +94,10 @@ class Plugin_Main {
 		$privacy = new Privacy( $repository, $alert_settings, $log_settings, $connections );
 		$privacy->add_hooks();
 
+		// Registered outside is_admin(): Site Health also runs its tests on a cron event and through the REST API.
+		$site_health = new Site_Health( $connections, $registry, $repository, $tracker, $log_settings, $alert_settings );
+		$site_health->add_hooks();
+
 		$alert_dispatcher = new Alert_Dispatcher( $alert_settings );
 		$alert_dispatcher->add_hooks();
 		add_action( Microsoft::REFRESH_FAILED_HOOK, array( $alert_dispatcher, 'handle_failure' ) );

@@ -327,6 +327,29 @@ class Connections_Tab_Tests extends WP_UnitTestCase {
 		$this->assertFalse( $this->connections->exists( 'other' ) );
 	}
 
+	public function test_save_reports_an_address_that_is_not_valid_after_the_redirect() {
+		$GLOBALS['wp_settings_errors'] = array();
+		require_once ABSPATH . 'wp-admin/includes/template.php';
+
+		$this->add_connection();
+		$this->nonce( Connections_Tab::SAVE_ACTION );
+		$_POST = array(
+			'connection_id'    => 'sponsors',
+			'connection_label' => 'Sponsors',
+			'smtp_settings'    => array(
+				'provider'   => 'smtp',
+				'from_email' => 'info@shop@example.org',
+			),
+		);
+
+		$location = $this->run_handler( 'handle_save' );
+		$errors   = get_transient( 'settings_errors' );
+
+		$this->assertStringContainsString( 'settings-updated=true', $location );
+		$this->assertSame( array( 'smtp_invalid_from_email' ), wp_list_pluck( $errors, 'code' ) );
+		$this->assertNotSame( 'info@shopexample.org', $this->connections->get_settings( 'sponsors' )->get( 'from_email' ) );
+	}
+
 	public function test_save_updates_a_connection_without_changing_its_id() {
 		$this->add_connection();
 		$this->nonce( Connections_Tab::SAVE_ACTION );

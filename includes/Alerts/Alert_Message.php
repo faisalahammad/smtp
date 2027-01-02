@@ -183,7 +183,7 @@ class Alert_Message {
 			return '';
 		}
 
-		return mb_strlen( $text ) > $limit ? mb_substr( $text, 0, $limit - 1 ) . '…' : $text;
+		return mb_strlen( $text, 'UTF-8' ) > $limit ? mb_substr( $text, 0, $limit - 1, 'UTF-8' ) . '…' : $text;
 	}
 
 	/**

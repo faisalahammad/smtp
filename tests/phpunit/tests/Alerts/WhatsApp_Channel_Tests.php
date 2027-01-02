@@ -357,6 +357,7 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 		$this->assertCount( 2, $this->requests );
 		$this->assertWPError( $result );
 		$this->assertStringContainsString( '1 of 2', $result->get_error_message() );
+		$this->assertTrue( $result->get_error_data()['partial'] );
 		$this->assertStringContainsString( '+15550100100', $result->get_error_message() );
 		$this->assertStringContainsString( '131030', $result->get_error_message() );
 		$this->assertStringNotContainsString( '+442079460958', $result->get_error_message() );
@@ -369,5 +370,6 @@ class WhatsApp_Channel_Tests extends WP_UnitTestCase {
 
 		$this->assertWPError( $result );
 		$this->assertStringContainsString( 'cURL error 28', $result->get_error_message() );
+		$this->assertFalse( $result->get_error_data()['partial'] );
 	}
 }

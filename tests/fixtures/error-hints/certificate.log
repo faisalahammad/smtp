@@ -1,0 +1,11 @@
+SERVER -> CLIENT: 220 mail.example.com ESMTP
+CLIENT -> SERVER: EHLO site.example.com
+SERVER -> CLIENT: 250-mail.example.com
+250 STARTTLS
+CLIENT -> SERVER: STARTTLS
+SERVER -> CLIENT: 220 2.0.0 Ready to start TLS
+SMTP Error: Could not connect to SMTP host. Connection failed. stream_socket_enable_crypto(): SSL operation failed with code 1. OpenSSL Error messages:
+error:0A000086:SSL routines::certificate verify failed
+CLIENT -> SERVER: QUIT
+SMTP Error: Could not connect to SMTP host. Connection failed. stream_socket_enable_crypto(): SSL operation failed with code 1. OpenSSL Error messages:
+error:0A000086:SSL routines::certificate verify failed

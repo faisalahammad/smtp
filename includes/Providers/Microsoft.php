@@ -571,7 +571,7 @@ class Microsoft {
 
 		$raw = trim( wp_strip_all_tags( $raw ) );
 
-		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : mb_substr( $raw, 0, 200 );
+		return '' === $raw ? __( 'No error message was returned.', 'smtp' ) : mb_substr( $raw, 0, 200, 'UTF-8' );
 	}
 
 	/**

@@ -261,6 +261,35 @@ class Discord_Channel_Tests extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'View failed emails', $content );
 	}
 
+	public function test_the_utf16_length_fallback_matches_mbstring() {
+		$method = new ReflectionMethod( Discord_Channel::class, 'length_without_mbstring' );
+		$method->setAccessible( true );
+
+		$texts = array(
+			'',
+			'hello',
+			'José',
+			'日本語',
+			'😀',
+			'a😀b',
+			str_repeat( '😀', 100 ),
+			"line\nbreak",
+		);
+
+		foreach ( $texts as $text ) {
+			$this->assertSame( $this->utf16_length( $text ), $method->invoke( null, $text ) );
+		}
+	}
+
+	public function test_the_utf16_length_fallback_counts_invalid_utf8_as_bytes() {
+		$method = new ReflectionMethod( Discord_Channel::class, 'length_without_mbstring' );
+		$method->setAccessible( true );
+
+		$text = "bad \xC3\x28 bytes";
+
+		$this->assertSame( strlen( $text ), $method->invoke( null, $text ) );
+	}
+
 	public function test_send_reports_the_error_of_discord() {
 		$this->response = $this->response( 401, '{"message": "Invalid Webhook Token", "code": 50027}' );
 

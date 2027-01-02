@@ -142,6 +142,7 @@ class Alert_Settings {
 				$constant       = constant( $field['constant'] );
 				$values[ $key ] = is_scalar( $constant ) ? (string) $constant : '';
 			} elseif ( 'password' === ( $field['type'] ?? '' ) ) {
+				$this->move_legacy_secret( $channel->get_id(), $key );
 				$values[ $key ] = $this->credentials->get( self::get_secret_key( $channel->get_id(), $key ) );
 			} else {
 				$values[ $key ] = isset( $saved[ $key ] ) && is_scalar( $saved[ $key ] ) ? (string) $saved[ $key ] : '';
@@ -209,6 +210,9 @@ class Alert_Settings {
 				$value = isset( $values[ $key ] ) && is_string( $values[ $key ] ) ? $values[ $key ] : '';
 
 				if ( 'password' === ( $field['type'] ?? '' ) ) {
+					// Before the write, so a removed secret does not come back from the old key.
+					$this->move_legacy_secret( $id, $key );
+
 					if ( '' !== $value ) {
 						$this->credentials->set( self::get_secret_key( $id, $key ), $value );
 					} elseif ( ! empty( $raw['remove_secrets'][ $key ] ) ) {
@@ -228,13 +232,49 @@ class Alert_Settings {
 	 * Returns the credentials key of a channel secret.
 	 *
 	 * @since 1.2.0
+	 * @since n.e.x.t Uses `:` as separator, which a channel ID can not contain.
 	 *
 	 * @param string $channel_id Channel ID.
 	 * @param string $field_key  Field key.
 	 * @return string Credentials key.
 	 */
 	public static function get_secret_key( string $channel_id, string $field_key ): string {
-		return 'alert_' . $channel_id . '_' . $field_key;
+		return 'alert:' . $channel_id . ':' . $field_key;
+	}
+
+	/**
+	 * Moves a secret saved by 1.2.0 or 1.3.0 under `alert_{channel}_{field}` to its current key.
+	 *
+	 * Two channels can share an old key, like `slack` + `webhook_url` and `slack_webhook` + `url`.
+	 * Only the channel registered first can claim it, so built-in channels keep their secrets.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $channel_id Channel ID.
+	 * @param string $field_key  Field key.
+	 */
+	private function move_legacy_secret( string $channel_id, string $field_key ) {
+		$legacy_key = 'alert_' . $channel_id . '_' . $field_key;
+
+		if ( '' === $this->credentials->get( $legacy_key ) ) {
+			return;
+		}
+
+		foreach ( $this->registry->get_all() as $id => $channel ) {
+			foreach ( $channel->get_fields() as $key => $field ) {
+				if ( ! is_array( $field ) || 'password' !== ( $field['type'] ?? '' ) || 'alert_' . $id . '_' . $key !== $legacy_key ) {
+					continue;
+				}
+
+				if ( (string) $id !== $channel_id || (string) $key !== $field_key ) {
+					return;
+				}
+
+				$this->credentials->rename( $legacy_key, self::get_secret_key( $channel_id, $field_key ) );
+
+				return;
+			}
+		}
 	}
 
 	/**

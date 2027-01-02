@@ -110,6 +110,7 @@ class Settings_Command {
 	 *     wp smtp settings set host=smtp.example.com port=587 encryption=tls username=me@example.com
 	 *     printf '%s' "$SMTP_PASSWORD" | wp smtp settings set password=-
 	 *     wp smtp settings set auth=no --remove-secret=password
+	 *     wp smtp settings set rate_limit_per_hour=
 	 *     wp smtp settings set from_email=me@example.com from_name="My site" force_from_email=yes force_from_name=yes
 	 *     wp smtp settings set log_retention_days=90
 	 *     wp smtp settings set log_content=failed
@@ -357,6 +358,11 @@ class Settings_Command {
 				break;
 
 			case 'number':
+				// Like on the settings screen, a number without a default, such as a sending limit, can be empty.
+				if ( '' === $value && '' === $field['default'] ) {
+					break;
+				}
+
 				$valid = ctype_digit( $value ) && (int) $value > 0 && ( (int) $field['max'] <= 0 || (int) $value <= (int) $field['max'] );
 				break;
 

@@ -46,6 +46,7 @@ class Provider_Registry_Tests extends WP_UnitTestCase {
 			array_keys( $fields )
 		);
 		$this->assertSame( 'SMTP_HOST', $fields['host']['constant'] );
+		$this->assertSame( 'SMTP_AUTH', $fields['auth']['constant'] );
 		$this->assertSame( 'SMTP_PASSWORD', $fields['password']['constant'] );
 		$this->assertSame( 'password', $fields['password']['type'] );
 	}

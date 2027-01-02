@@ -750,6 +750,53 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( '', $this->get_logged_entries()[0]['connection_id'] );
 	}
 
+	public function test_insert_keeps_an_entry_that_is_too_long_for_its_column() {
+		global $wpdb;
+
+		$entry              = $this->entry( 'sent', 'Newsletter' );
+		$entry['recipient'] = str_repeat( 'reader@example.com, ', 3500 );
+		$suppress           = $wpdb->suppress_errors();
+		$this->repository->insert( $entry );
+		$wpdb->suppress_errors( $suppress );
+
+		$logged = $this->get_logged_entries();
+		$this->assertCount( 1, $logged );
+		$this->assertSame( 'Newsletter', $logged[0]['subject'] );
+		$this->assertSame( 65535, strlen( $logged[0]['recipient'] ) );
+	}
+
+	public function test_insert_keeps_an_entry_with_characters_the_table_can_not_store() {
+		global $wpdb;
+
+		$table = $this->repository->get_table_name();
+		// Like a log table created on a site whose database has no utf8mb4.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$table} CONVERT TO CHARACTER SET utf8mb3" );
+		$this->forget_table_charsets();
+
+		$suppress = $wpdb->suppress_errors();
+		$this->repository->insert( $this->entry( 'sent', "Your order \u{1F389} is ready" ) );
+		$wpdb->suppress_errors( $suppress );
+
+		$logged = $this->get_logged_entries();
+		$this->assertCount( 1, $logged );
+		$this->assertSame( 'Your order  is ready', $logged[0]['subject'] );
+	}
+
+	private function forget_table_charsets() {
+		global $wpdb;
+
+		// wpdb keeps the charset of each column for the whole request.
+
+		foreach ( array( 'col_meta', 'table_charset' ) as $name ) {
+			$property = new ReflectionProperty( $wpdb, $name );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$property->setAccessible( true );
+			}
+			$property->setValue( $wpdb, array() );
+		}
+	}
+
 	public function test_insert_keeps_the_entry_when_the_table_has_no_connection_column_yet() {
 		global $wpdb;
 
@@ -767,7 +814,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		$this->assertSame( 'Early email', $this->get_logged_entries()[0]['subject'] );
 	}
 
-	private const VERSION_3_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'attachments', 'content_status' );
+	private const NEW_COLUMNS = array( 'cc', 'bcc', 'reply_to', 'from_address', 'content_type', 'message_id', 'duration_ms', 'headers', 'initiator', 'message', 'content_status' );
 
 	private const ADDRESS_COLUMNS = array( 'recipient', 'cc', 'bcc', 'reply_to', 'from_address' );
 
@@ -790,7 +837,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 				static function ( $column ) {
 					return "DROP COLUMN {$column}";
 				},
-				self::VERSION_3_COLUMNS
+				self::NEW_COLUMNS
 			)
 		);
 
@@ -835,9 +882,14 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_maybe_upgrade_creates_the_version_3_columns() {
-		foreach ( self::VERSION_3_COLUMNS as $column ) {
+		foreach ( self::NEW_COLUMNS as $column ) {
 			$this->assertContains( $column, $this->get_column_names(), $column );
 		}
+	}
+
+	public function test_the_table_has_no_column_for_email_content() {
+		$this->assertNotContains( 'message', $this->get_column_names() );
+		$this->assertNotContains( 'attachments', $this->get_column_names() );
 	}
 
 	public function test_maybe_upgrade_from_version_2_keeps_the_entries_and_leaves_the_new_fields_empty() {
@@ -848,15 +900,15 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 
 		$this->repository->maybe_upgrade();
 
-		$this->assertSame( '3', get_option( Log_Repository::DB_VERSION_OPTION ) );
-		foreach ( self::VERSION_3_COLUMNS as $column ) {
+		$this->assertSame( '4', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		foreach ( self::NEW_COLUMNS as $column ) {
 			$this->assertContains( $column, $this->get_column_names(), $column );
 		}
 
 		$entries = $this->get_logged_entries();
 		$this->assertCount( 1, $entries );
 		$this->assertSame( 'Old email', $entries[0]['subject'] );
-		foreach ( self::VERSION_3_COLUMNS as $column ) {
+		foreach ( self::NEW_COLUMNS as $column ) {
 			$this->assertNull( $entries[0][ $column ], $column );
 		}
 	}
@@ -879,8 +931,8 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		remove_filter( 'query', $collect );
 
 		$this->assertCount( 1, $alters );
-		$this->assertSame( count( self::VERSION_3_COLUMNS ), substr_count( $alters[0], 'ADD COLUMN' ) );
-		$this->assertSame( '3', get_option( Log_Repository::DB_VERSION_OPTION ) );
+		$this->assertSame( count( self::NEW_COLUMNS ), substr_count( $alters[0], 'ADD COLUMN' ) );
+		$this->assertSame( '4', get_option( Log_Repository::DB_VERSION_OPTION ) );
 	}
 
 	public function test_maybe_upgrade_does_not_alter_a_table_that_is_up_to_date() {
@@ -961,7 +1013,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		);
 
 		$row = $this->get_logged_entries()[0];
-		foreach ( self::VERSION_3_COLUMNS as $column ) {
+		foreach ( self::NEW_COLUMNS as $column ) {
 			$this->assertNull( $row[ $column ], $column );
 		}
 	}

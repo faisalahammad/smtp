@@ -186,6 +186,7 @@ class Provider_Registry {
 					'label'       => __( 'Authentication', 'smtp' ),
 					'type'        => 'checkbox',
 					'default'     => true,
+					'constant'    => 'SMTP_AUTH',
 					'description' => __( 'Use a username and password to authenticate.', 'smtp' ),
 				),
 				'username'   => array(

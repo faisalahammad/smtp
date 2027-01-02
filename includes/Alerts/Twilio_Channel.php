@@ -228,7 +228,8 @@ class Twilio_Channel extends Http_Channel {
 				count( $failed ),
 				count( $numbers ),
 				implode( ' | ', $failed )
-			)
+			),
+			array( 'partial' => count( $failed ) < count( $numbers ) )
 		);
 	}
 
