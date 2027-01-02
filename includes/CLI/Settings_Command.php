@@ -33,11 +33,18 @@ class Settings_Command {
 	const LOG_RETENTION_KEY = 'log_retention_days';
 
 	/**
-	 * Setting key of the Store email content mode: `off`, `failed` or `all`.
+	 * Setting key of the Store email content mode: `off` or `failed`.
 	 *
 	 * @since 1.4.0
 	 */
 	const LOG_CONTENT_KEY = 'log_content';
+
+	/**
+	 * Setting key of the number of days a stored message is kept.
+	 *
+	 * @since 1.4.0
+	 */
+	const LOG_CONTENT_RETENTION_KEY = 'log_content_retention_days';
 
 	/**
 	 * Settings.
@@ -100,7 +107,7 @@ class Settings_Command {
 	 * ## OPTIONS
 	 *
 	 * [<setting>...]
-	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever. `log_content` is `off`, `failed` or `all`, whether the message of an email is stored in the log.
+	 * : One or more settings, as `key=value`. See `wp smtp status` for the keys. `log_retention_days` is the number of days to keep email log entries, `0` keeps them forever. `log_content` is `off` or `failed`, whether the message of a failed email is stored in the log. `log_content_retention_days` is the number of days that message is kept, 1 to 30.
 	 *
 	 * [--remove-secret=<keys>]
 	 * : Comma-separated keys of the saved passwords to delete.
@@ -117,7 +124,7 @@ class Settings_Command {
 	 *
 	 * @since 1.2.0
 	 * @since 1.3.0 Added `--remove-secret` and `log_retention_days`.
-	 * @since 1.4.0 Added `log_content`.
+	 * @since 1.4.0 Added `log_content` and `log_content_retention_days`.
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Associative arguments.
@@ -128,6 +135,7 @@ class Settings_Command {
 		$slug   = $this->settings->get_provider_slug();
 		$days   = null;
 		$mode   = null;
+		$kept   = null;
 
 		if ( ! $input && ! $remove ) {
 			\WP_CLI::error( __( 'Nothing to change. Pass at least one key=value setting or --remove-secret=<key>.', 'smtp' ) );
@@ -141,6 +149,11 @@ class Settings_Command {
 		if ( isset( $input[ self::LOG_CONTENT_KEY ] ) ) {
 			$mode = $this->validate_content_mode( $input[ self::LOG_CONTENT_KEY ] );
 			unset( $input[ self::LOG_CONTENT_KEY ] );
+		}
+
+		if ( isset( $input[ self::LOG_CONTENT_RETENTION_KEY ] ) ) {
+			$kept = $this->validate_content_retention( $input[ self::LOG_CONTENT_RETENTION_KEY ] );
+			unset( $input[ self::LOG_CONTENT_RETENTION_KEY ] );
 		}
 
 		if ( isset( $input['provider'] ) ) {
@@ -163,7 +176,7 @@ class Settings_Command {
 
 			if ( ! isset( $fields[ $key ] ) ) {
 				/* translators: 1: setting key, 2: comma-separated list of setting keys */
-				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY, self::LOG_CONTENT_KEY ) ) ) ) );
+				\WP_CLI::error( sprintf( __( 'Unknown setting "%1$s". Available settings: %2$s.', 'smtp' ), $key, implode( ', ', array_merge( array_keys( $fields ), array( self::LOG_RETENTION_KEY, self::LOG_CONTENT_KEY, self::LOG_CONTENT_RETENTION_KEY ) ) ) ) );
 			}
 
 			$this->assert_not_locked( $key, $fields[ $key ] );
@@ -209,6 +222,10 @@ class Settings_Command {
 
 		if ( null !== $mode ) {
 			$this->log_settings->update_content_mode( $mode );
+		}
+
+		if ( null !== $kept ) {
+			$this->log_settings->update_content_retention( $kept );
 		}
 
 		if ( array() !== $values ) {
@@ -264,6 +281,28 @@ class Settings_Command {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Validates the number of days to keep a stored message.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param string $value Value from the command line.
+	 * @return int Number of days.
+	 */
+	private function validate_content_retention( string $value ): int {
+		if ( $this->log_settings->is_content_retention_locked() ) {
+			/* translators: 1: setting key, 2: constant name */
+			\WP_CLI::error( sprintf( __( 'The setting "%1$s" is defined by the constant %2$s.', 'smtp' ), self::LOG_CONTENT_RETENTION_KEY, Log_Settings::CONTENT_RETENTION_CONSTANT ) );
+		}
+
+		if ( ! ctype_digit( $value ) || (int) $value < 1 || (int) $value > Log_Settings::MAX_CONTENT_RETENTION_DAYS ) {
+			/* translators: %s: setting key */
+			\WP_CLI::error( sprintf( __( 'Invalid value for "%s".', 'smtp' ), self::LOG_CONTENT_RETENTION_KEY ) );
+		}
+
+		return (int) $value;
 	}
 
 	/**

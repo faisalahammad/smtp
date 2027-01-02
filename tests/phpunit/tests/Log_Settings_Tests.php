@@ -169,13 +169,13 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_content_constant_wins_over_the_saved_mode_and_locks_the_field() {
-		define( 'SMTP_TESTS_CONTENT_LOCKED', 'all' );
+		define( 'SMTP_TESTS_CONTENT_LOCKED', 'failed' );
 		update_option( Log_Settings::OPTION, array( 'content' => 'off' ) );
 
 		$settings = new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_CONTENT_LOCKED' );
 
 		$this->assertTrue( $settings->is_content_locked() );
-		$this->assertSame( 'all', $settings->get_content_mode() );
+		$this->assertSame( 'failed', $settings->get_content_mode() );
 		$this->assertSame( 'constant', $settings->get_content_source() );
 	}
 
@@ -197,6 +197,7 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 	public function data_invalid_content_values(): array {
 		return array(
 			'unknown' => array( 'everything' ),
+			'all'     => array( 'all' ),
 			'true'    => array( true ),
 			'array'   => array( array( 'all' ) ),
 			'empty'   => array( '' ),
@@ -207,14 +208,14 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 		$result = ( new Log_Settings() )->sanitize(
 			array(
 				'retention_days' => '14',
-				'content'        => 'all',
+				'content'        => 'failed',
 			)
 		);
 
 		$this->assertSame(
 			array(
 				'retention_days' => 14,
-				'content'        => 'all',
+				'content'        => 'failed',
 			),
 			$result
 		);
@@ -241,7 +242,7 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_sanitize_never_saves_a_content_mode_defined_by_a_constant() {
-		define( 'SMTP_TESTS_CONTENT_NOSAVE', 'all' );
+		define( 'SMTP_TESTS_CONTENT_NOSAVE', 'failed' );
 		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
 
 		$result = ( new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_CONTENT_NOSAVE' ) )->sanitize(
@@ -259,12 +260,12 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 		define( 'SMTP_TESTS_RETENTION_LOCKED_ONLY', 7 );
 		update_option( Log_Settings::OPTION, array( 'retention_days' => 90 ) );
 
-		$result = ( new Log_Settings( 'SMTP_TESTS_RETENTION_LOCKED_ONLY' ) )->sanitize( array( 'content' => 'all' ) );
+		$result = ( new Log_Settings( 'SMTP_TESTS_RETENTION_LOCKED_ONLY' ) )->sanitize( array( 'content' => 'failed' ) );
 
 		$this->assertSame(
 			array(
 				'retention_days' => 90,
-				'content'        => 'all',
+				'content'        => 'failed',
 			),
 			$result
 		);
@@ -288,5 +289,76 @@ class Log_Settings_Tests extends WP_UnitTestCase {
 
 		$this->assertSame( 'off', get_option( Log_Settings::OPTION )['content'] );
 		$this->assertSame( 14, get_option( Log_Settings::OPTION )['retention_days'] );
+	}
+
+	public function test_content_retention_defaults_to_seven_days() {
+		$settings = new Log_Settings();
+
+		$this->assertSame( 7, $settings->get_content_retention_days() );
+		$this->assertSame( 'default', $settings->get_content_retention_source() );
+	}
+
+	/**
+	 * @dataProvider data_content_retention_values
+	 */
+	public function test_content_retention_is_between_one_and_thirty_days( $saved, int $expected ) {
+		update_option( Log_Settings::OPTION, array( 'content_retention_days' => $saved ) );
+
+		$this->assertSame( $expected, ( new Log_Settings() )->get_content_retention_days() );
+	}
+
+	public function data_content_retention_values(): array {
+		return array(
+			'one'      => array( 1, 1 ),
+			'string'   => array( '14', 14 ),
+			'maximum'  => array( 30, 30 ),
+			'above'    => array( 365, 30 ),
+			'zero'     => array( 0, 7 ),
+			'negative' => array( -5, 7 ),
+			'text'     => array( 'week', 7 ),
+			'array'    => array( array( 5 ), 7 ),
+		);
+	}
+
+	public function test_content_retention_constant_wins_and_is_capped() {
+		define( 'SMTP_TESTS_CONTENT_DAYS', 90 );
+		update_option( Log_Settings::OPTION, array( 'content_retention_days' => 3 ) );
+
+		$settings = new Log_Settings( Log_Settings::RETENTION_CONSTANT, Log_Settings::CONTENT_CONSTANT, 'SMTP_TESTS_CONTENT_DAYS' );
+
+		$this->assertTrue( $settings->is_content_retention_locked() );
+		$this->assertSame( 30, $settings->get_content_retention_days() );
+		$this->assertSame( 'constant', $settings->get_content_retention_source() );
+		$this->assertSame( 3, $settings->sanitize( array( 'content_retention_days' => '20' ) )['content_retention_days'] );
+	}
+
+	public function test_sanitize_saves_and_keeps_the_content_retention() {
+		$settings = new Log_Settings();
+
+		$saved = $settings->sanitize(
+			array(
+				'retention_days'         => '14',
+				'content_retention_days' => '20',
+			)
+		);
+		$this->assertSame( 20, $saved['content_retention_days'] );
+
+		update_option( Log_Settings::OPTION, $saved );
+		$this->assertSame( 20, $settings->sanitize( array( 'retention_days' => '14' ) )['content_retention_days'] );
+	}
+
+	public function test_update_content_retention_keeps_the_other_settings() {
+		$settings = new Log_Settings();
+		$settings->update_content_mode( 'failed' );
+
+		$settings->update_content_retention( 12 );
+
+		$this->assertSame(
+			array(
+				'content'                => 'failed',
+				'content_retention_days' => 12,
+			),
+			get_option( Log_Settings::OPTION )
+		);
 	}
 }

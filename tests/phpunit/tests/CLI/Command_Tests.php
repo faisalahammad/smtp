@@ -119,6 +119,7 @@ class Command_Tests extends WP_UnitTestCase {
 		$rows = $this->get_status_rows();
 
 		$this->assertSame( 'off', $rows['log_content']['value'] );
+		$this->assertSame( '7', $rows['log_content_retention_days']['value'] );
 		$this->assertSame( 'default', $rows['log_content']['source'] );
 
 		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );

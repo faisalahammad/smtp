@@ -263,15 +263,15 @@ class Privacy {
 
 		$text = __( 'When this site sends an email, it keeps a log entry with the date, the recipient addresses (and names, when given), the Cc, Bcc, Reply-To and From addresses, the subject, the content type, the Message-ID, how long sending took, whether the email was sent, and the error message when it was not.', 'smtp' );
 
-		switch ( $this->settings->get_content_mode() ) {
-			case Log_Settings::CONTENT_ALL:
-				$content = __( 'The message content of every email is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
-				break;
-			case Log_Settings::CONTENT_FAILED:
-				$content = __( 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset. Attachments are not stored. Messages stored earlier stay until their log entry is deleted.', 'smtp' );
-				break;
-			default:
-				$content = __( 'The message content and attachments are not stored. If message content was stored earlier, it stays until its log entry is deleted.', 'smtp' );
+		if ( Log_Settings::CONTENT_FAILED === $this->settings->get_content_mode() ) {
+			$content_days = $this->settings->get_content_retention_days();
+			$content      = sprintf(
+				/* translators: %d: number of days */
+				_n( 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset. Attachments are not stored. A daily cleanup deletes a stored message after %d day.', 'The message content of emails that fail to send is stored too, except emails with a login link, such as a password reset. Attachments are not stored. A daily cleanup deletes a stored message after %d days.', $content_days, 'smtp' ),
+				$content_days
+			);
+		} else {
+			$content = __( 'The message content and attachments are not stored. If message content was stored earlier, a daily cleanup deletes it after 30 days at most.', 'smtp' );
 		}
 
 		$text .= ' ' . $content;

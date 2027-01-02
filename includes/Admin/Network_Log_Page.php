@@ -96,7 +96,7 @@ class Network_Log_Page {
 		<div class="wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 			<p>
-				<?php esc_html_e( 'Emails of every site of the network. Only metadata is logged: the message body and attachments are never stored.', 'smtp' ); ?>
+				<?php esc_html_e( 'Emails of every site of the network. Only metadata is shown here. A site can choose to store the message of failed emails. Attachments are never stored.', 'smtp' ); ?>
 			</p>
 			<?php $this->render_site_limit_notice( $table ); ?>
 			<?php $this->render_site_filter( $table ); ?>

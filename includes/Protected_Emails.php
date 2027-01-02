@@ -23,13 +23,13 @@ class Protected_Emails {
 	/**
 	 * Pattern for the links of the emails core sends: a secret key in the query string, a password
 	 * reset, confirmation or recovery mode action, the login page (the multisite welcome emails send the
-	 * password in plain text next to it), an account activation page and the download of a personal data export.
+	 * password in plain text next to it), an account activation page, an invitation to a site and the download of a personal data export.
 	 *
 	 * `;` also matches the end of `&amp;` in an HTML email.
 	 *
 	 * @since 1.4.0
 	 */
-	const LINK_PATTERN = '~(?:[?&;](?:key|rp_key|login_key|confirm_key|request_id|newuseremail|adminhash|network_admin_hash|rm_token|rm_key)=|[?&;]action=(?:rp|resetpass|confirmaction|enter_recovery_mode)\b|wp-login\.php|wp-activate\.php|wp-personal-data-exports/)~i';
+	const LINK_PATTERN = '~(?:[?&;](?:key|rp_key|login_key|confirm_key|request_id|newuseremail|adminhash|network_admin_hash|rm_token|rm_key)=|[?&;]action=(?:rp|resetpass|confirmaction|enter_recovery_mode)\b|wp-login\.php|wp-activate\.php|/newbloguser/|wp-personal-data-exports/)~i';
 
 	/**
 	 * Passwords of the welcome emails built in this request.

@@ -227,16 +227,6 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertNull( $entry['content_status'] );
 	}
 
-	public function test_content_mode_all_stores_the_body_of_sent_and_failed_emails() {
-		$sent   = $this->log_with_content( 'all', 'sent', "Line one\nLine two" );
-		$failed = $this->log_with_content( 'all', 'failed', 'Failed body' );
-
-		$this->assertSame( "Line one\nLine two", $sent['message'] );
-		$this->assertSame( 'stored', $sent['content_status'] );
-		$this->assertSame( 'Failed body', $failed['message'] );
-		$this->assertSame( 'stored', $failed['content_status'] );
-	}
-
 	public function test_content_mode_failed_stores_the_body_of_failed_emails_only() {
 		$sent   = $this->log_with_content( 'failed', 'sent', 'Sent body' );
 		$failed = $this->log_with_content( 'failed', 'failed', 'Failed body' );
@@ -248,7 +238,7 @@ class Logger_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_the_content_constant_wins_over_the_saved_mode() {
-		define( 'SMTP_TESTS_LOGGER_CONTENT_LOCKED', 'all' );
+		define( 'SMTP_TESTS_LOGGER_CONTENT_LOCKED', 'failed' );
 		update_option( Log_Settings::OPTION, array( 'content' => 'off' ) );
 
 		$logger = new Logger(
@@ -256,11 +246,15 @@ class Logger_Tests extends WP_UnitTestCase {
 			new Delivery_Tracker( new Settings( new Provider_Registry(), new Credentials() ) ),
 			new Log_Settings( Log_Settings::RETENTION_CONSTANT, 'SMTP_TESTS_LOGGER_CONTENT_LOCKED' )
 		);
-		$logger->log_success(
-			array(
-				'to'      => array( 'a@example.org' ),
-				'subject' => 'Hello',
-				'message' => 'Body',
+		$logger->log_failure(
+			new WP_Error(
+				'wp_mail_failed',
+				'Nope',
+				array(
+					'to'      => array( 'a@example.org' ),
+					'subject' => 'Hello',
+					'message' => 'Body',
+				)
 			)
 		);
 
@@ -269,6 +263,7 @@ class Logger_Tests extends WP_UnitTestCase {
 
 	public function test_emails_with_a_login_link_never_have_their_body_stored() {
 		$bodies = array(
+			'invite to site'  => "Click to join:\nhttps://example.org/newbloguser/abc123/\n",
 			'password reset'  => "Reset it:\nhttps://example.org/wp-login.php?action=rp&key=abc123&login=jane\n",
 			'new user'        => 'Set your password: <https://example.org/wp-login.php?action=rp&key=abc123&login=jane&wp_lang=en_US>',
 			'email change'    => 'Confirm: https://example.org/wp-admin/profile.php?newuseremail=0123abcd',
@@ -278,7 +273,7 @@ class Logger_Tests extends WP_UnitTestCase {
 		);
 
 		foreach ( $bodies as $label => $body ) {
-			$entry = $this->log_with_content( 'all', 'sent', $body );
+			$entry = $this->log_with_content( 'failed', 'failed', $body );
 
 			$this->assertNull( $entry['message'], $label );
 			$this->assertSame( 'protected', $entry['content_status'], $label );
@@ -294,7 +289,7 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->assertSame( $text, apply_filters( 'update_welcome_user_email', $text, 3, 'userSecret34', array() ) );
 
 		foreach ( array( 'siteSecret12', 'userSecret34' ) as $password ) {
-			$entry = $this->log_with_content( 'all', 'sent', "Password: {$password}\n{$text}" );
+			$entry = $this->log_with_content( 'failed', 'failed', "Password: {$password}\n{$text}" );
 
 			$this->assertNull( $entry['message'], $password );
 			$this->assertSame( 'protected', $entry['content_status'], $password );
@@ -305,7 +300,7 @@ class Logger_Tests extends WP_UnitTestCase {
 		$this->logger->add_hooks();
 		apply_filters( 'update_welcome_email', 'Welcome', 2, 3, 'N/A', 'Title', array() );
 
-		$this->assertSame( 'Size: N/A', $this->log_with_content( 'all', 'sent', 'Size: N/A' )['message'] );
+		$this->assertSame( 'Size: N/A', $this->log_with_content( 'failed', 'failed', 'Size: N/A' )['message'] );
 	}
 
 	public function test_a_failed_email_with_a_login_link_is_not_stored_either() {
@@ -333,7 +328,7 @@ class Logger_Tests extends WP_UnitTestCase {
 			2
 		);
 
-		$this->log_with_content( 'all', 'sent', 'Your code is 123456', array( 'subject' => 'One-time code' ) );
+		$this->log_with_content( 'failed', 'failed', 'Your code is 123456', array( 'subject' => 'One-time code' ) );
 		$entry = $this->get_logged_entries()[0];
 
 		$this->assertNull( $entry['message'] );
@@ -353,7 +348,7 @@ class Logger_Tests extends WP_UnitTestCase {
 			3
 		);
 
-		$this->log_with_content( 'all', 'failed', 'Body' );
+		$this->log_with_content( 'failed', 'failed', 'Body' );
 
 		$this->assertSame( array( true, 'Body', 'failed' ), $seen );
 	}
@@ -361,7 +356,7 @@ class Logger_Tests extends WP_UnitTestCase {
 	public function test_store_content_filter_cannot_allow_an_email_with_a_login_link() {
 		add_filter( 'smtp_log_store_content', '__return_true' );
 
-		$entry = $this->log_with_content( 'all', 'sent', 'https://example.org/wp-login.php?action=rp&key=abc123' );
+		$entry = $this->log_with_content( 'failed', 'failed', 'https://example.org/wp-login.php?action=rp&key=abc123' );
 
 		$this->assertNull( $entry['message'] );
 		$this->assertSame( 'protected', $entry['content_status'] );
@@ -384,7 +379,7 @@ class Logger_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_a_stored_body_has_invalid_utf8_removed_and_keeps_markup_as_text() {
-		$entry = $this->log_with_content( 'all', 'sent', "<p>Caf\xE9 \xC3\xA9</p>\r\nBye" );
+		$entry = $this->log_with_content( 'failed', 'failed', "<p>Caf\xE9 \xC3\xA9</p>\r\nBye" );
 
 		$this->assertStringContainsString( '<p>', $entry['message'] );
 		$this->assertStringContainsString( 'Bye', $entry['message'] );
@@ -392,7 +387,7 @@ class Logger_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_attachments_are_never_stored_with_the_content() {
-		$this->log_with_content( 'all', 'sent', 'Body' );
+		$this->log_with_content( 'failed', 'failed', 'Body' );
 
 		$this->assertStringNotContainsString( 'secret.pdf', wp_json_encode( $this->get_logged_entries() ) );
 	}
@@ -619,7 +614,7 @@ class Logger_Tests extends WP_UnitTestCase {
 
 		$this->assertStringNotContainsString( 'Top secret body', wp_json_encode( $entry ) );
 		$this->assertStringNotContainsString( 'X-Secret', wp_json_encode( $entry ) );
-		$this->assertArrayNotHasKey( 'message', $entry );
+		$this->assertNull( $entry['message'] );
 		$this->assertNull( $entry['headers'] );
 	}
 
@@ -642,6 +637,75 @@ class Logger_Tests extends WP_UnitTestCase {
 			array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - ( 40 * DAY_IN_SECONDS ) ) ),
 			array( 'subject' => 'Old' )
 		);
+	}
+
+	private function insert_stored_message( string $subject, int $age_days ) {
+		global $wpdb;
+
+		update_option( Log_Settings::OPTION, array_merge( (array) get_option( Log_Settings::OPTION, array() ), array( 'content' => 'failed' ) ) );
+		$this->logger->log_failure(
+			new WP_Error(
+				'wp_mail_failed',
+				'Nope',
+				array(
+					'to'      => array( 'a@example.org' ),
+					'subject' => $subject,
+					'message' => 'Body of ' . $subject,
+				)
+			)
+		);
+		$wpdb->update( ( new Log_Repository() )->get_table_name(), array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - $age_days * DAY_IN_SECONDS ) ), array( 'subject' => $subject ) );
+	}
+
+	public function test_purge_deletes_only_the_message_when_the_content_retention_ends() {
+		$this->insert_stored_message( 'Expired', 8 );
+		$this->insert_stored_message( 'Fresh', 6 );
+
+		$this->logger->purge();
+
+		$entries = array_column( $this->get_logged_entries(), null, 'subject' );
+		$this->assertCount( 2, $entries );
+		$this->assertNull( $entries['Expired']['message'] );
+		$this->assertNull( $entries['Expired']['content_status'] );
+		$this->assertSame( 'Nope', $entries['Expired']['error'] );
+		$this->assertSame( 'Body of Fresh', $entries['Fresh']['message'] );
+		$this->assertSame( 'stored', $entries['Fresh']['content_status'] );
+	}
+
+	public function test_purge_deletes_expired_messages_when_entries_are_kept_forever_and_storing_is_off() {
+		$this->insert_stored_message( 'Expired', 8 );
+		update_option(
+			Log_Settings::OPTION,
+			array(
+				'retention_days' => 0,
+				'content'        => 'off',
+			)
+		);
+
+		$this->logger->purge();
+
+		$this->assertNull( $this->get_logged_entries()[0]['message'] );
+	}
+
+	public function test_purge_keeps_the_status_of_a_protected_entry() {
+		global $wpdb;
+
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
+		$this->logger->log_failure(
+			new WP_Error(
+				'wp_mail_failed',
+				'Nope',
+				array(
+					'subject' => 'Reset',
+					'message' => 'https://example.org/wp-login.php?action=rp&key=abc&login=jane',
+				)
+			)
+		);
+		$wpdb->update( ( new Log_Repository() )->get_table_name(), array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - 8 * DAY_IN_SECONDS ) ), array( 'subject' => 'Reset' ) );
+
+		$this->logger->purge();
+
+		$this->assertSame( 'protected', $this->get_logged_entries()[0]['content_status'] );
 	}
 
 	public function test_purge_deletes_entries_older_than_thirty_days_by_default() {

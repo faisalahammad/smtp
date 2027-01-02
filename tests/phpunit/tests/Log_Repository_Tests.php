@@ -887,8 +887,7 @@ class Log_Repository_Tests extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_the_table_has_no_column_for_email_content() {
-		$this->assertNotContains( 'message', $this->get_column_names() );
+	public function test_the_table_has_no_column_for_attachments() {
 		$this->assertNotContains( 'attachments', $this->get_column_names() );
 	}
 

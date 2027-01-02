@@ -536,7 +536,7 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$html = $this->render( 'log' );
 
 		$this->assertStringContainsString( 'id="smtp-log-app"', $html );
-		$this->assertStringContainsString( 'never stored', $html );
+		$this->assertStringContainsString( 'are not stored', $html );
 	}
 
 	public function test_render_page_shows_the_log_delete_result() {
@@ -620,27 +620,25 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Store email content', $html );
 		$this->assertMatchesRegularExpression( '/<option value="off"\s+selected=\'selected\'>Off<\/option>/', $html );
 		$this->assertStringContainsString( '<option value="failed" >Failed emails only</option>', $html );
-		$this->assertStringContainsString( '<option value="all" >All emails</option>', $html );
+		$this->assertStringNotContainsString( 'value="all"', $html );
+		$this->assertMatchesRegularExpression( '/id="smtp-log-content-retention-days"[^>]*min="1"[^>]*max="30"[^>]*value="7"/s', $html );
 	}
 
 	public function test_the_log_tab_says_what_is_stored() {
-		$this->assertStringContainsString( 'the message body and attachments are never stored', $this->render( 'log' ) );
+		$this->assertStringContainsString( 'the message body and attachments are not stored', $this->render( 'log' ) );
 
 		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
 		$this->assertStringContainsString( 'the message body of failed emails are logged', $this->render( 'log' ) );
 
-		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
-		$html = $this->render( 'log' );
-		$this->assertStringContainsString( 'the message body of every email are logged', $html );
-		$this->assertStringNotContainsString( 'the message body and attachments are never stored', $html );
+		$this->assertStringContainsString( 'deleted after 7 days', $this->render( 'log' ) );
 	}
 
 	public function test_the_settings_tab_shows_the_saved_content_mode() {
-		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
 
 		$this->admin_page->register_settings();
 
-		$this->assertMatchesRegularExpression( '/<option value="all"\s+selected=\'selected\'>All emails<\/option>/', $this->render( 'settings' ) );
+		$this->assertMatchesRegularExpression( '/<option value="failed"\s+selected=\'selected\'>Failed emails only<\/option>/', $this->render( 'settings' ) );
 	}
 
 	public function test_the_settings_tab_locks_the_content_mode_defined_by_a_constant() {
@@ -657,11 +655,25 @@ class Admin_Page_Tests extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/<option value="failed"\s+selected=\'selected\'>/', $html );
 	}
 
+	public function test_the_settings_tab_locks_the_content_retention_defined_by_a_constant() {
+		define( 'SMTP_TESTS_ADMIN_CONTENT_DAYS', 5 );
+		$settings         = new Settings( new Provider_Registry(), new Credentials() );
+		$log_settings     = new Log_Settings( Log_Settings::RETENTION_CONSTANT, Log_Settings::CONTENT_CONSTANT, 'SMTP_TESTS_ADMIN_CONTENT_DAYS' );
+		$this->admin_page = new Admin_Page( $settings, new Provider_Registry(), new Log_Repository(), WP_SMTP_MAIN_FILE, new Delivery_Tracker( $settings ), null, null, $log_settings );
+
+		$this->admin_page->register_settings();
+
+		$html = $this->render( 'settings' );
+
+		$this->assertMatchesRegularExpression( '/id="smtp-log-content-retention-days"[^>]*value="5"[^>]*disabled/s', $html );
+		$this->assertStringContainsString( '<code>SMTP_LOG_CONTENT_RETENTION_DAYS</code>', $html );
+	}
+
 	public function test_the_content_mode_is_saved_when_only_the_retention_is_locked() {
 		define( 'SMTP_TESTS_ADMIN_RETENTION_ONLY', 7 );
 		$log_settings = new Log_Settings( 'SMTP_TESTS_ADMIN_RETENTION_ONLY' );
 
-		$this->assertSame( array( 'content' => 'all' ), $log_settings->sanitize( array( 'content' => 'all' ) ) );
+		$this->assertSame( array( 'content' => 'failed' ), $log_settings->sanitize( array( 'content' => 'failed' ) ) );
 	}
 
 	public function test_registers_the_log_settings_option() {

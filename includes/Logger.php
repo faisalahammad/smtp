@@ -10,7 +10,7 @@ namespace WordPress\SMTP;
 /**
  * Records the outcome of every email sent through `wp_mail()`.
  *
- * Only metadata is stored, plus the message body when the Store email content setting asks for it. Emails with
+ * Only metadata is stored, plus the message body of failed emails when the Store email content setting asks for it. Emails with
  * a login link never have their body stored. Attachments are never logged.
  *
  * @since 1.2.0
@@ -119,11 +119,17 @@ class Logger {
 	}
 
 	/**
-	 * Deletes entries older than the retention period.
+	 * Deletes entries older than the retention period, and message bodies older than their own.
 	 *
 	 * @since 1.2.0
+	 * @since 1.4.0 Also deletes old message bodies.
 	 */
 	public function purge() {
+		// Runs also when storing is off or entries are kept forever, so bodies stored earlier still expire.
+		if ( false === $this->repository->purge_content( $this->settings->get_content_retention_days() ) ) {
+			_doing_it_wrong( __METHOD__, esc_html__( 'Old messages could not be removed from the email log because the database query failed.', 'smtp' ), '1.4.0' );
+		}
+
 		$days = $this->settings->get_retention_days();
 
 		if ( $days > 0 && false === $this->repository->purge( $days ) ) {
@@ -188,9 +194,9 @@ class Logger {
 	/**
 	 * Returns the message body to store and its status, by the Store email content setting.
 	 *
-	 * Nothing is stored when the setting is off, and the status stays empty. An email with a login link,
-	 * or one the `smtp_log_store_content` filter refuses, is logged without its body and marked protected,
-	 * whatever the setting says.
+	 * Only a failed email is stored, and only when the setting is on. Otherwise nothing is stored and the
+	 * status stays empty. When the setting would store it, an email with a login link, or one the
+	 * `smtp_log_store_content` filter refuses, is logged without its body and marked protected.
 	 *
 	 * @since 1.4.0
 	 *
@@ -201,7 +207,7 @@ class Logger {
 	private function get_content( string $status, array $mail_data ): array {
 		$mode = $this->settings->get_content_mode();
 
-		if ( Log_Settings::CONTENT_OFF === $mode || ( Log_Settings::CONTENT_FAILED === $mode && 'failed' !== $status ) ) {
+		if ( Log_Settings::CONTENT_FAILED !== $mode || 'failed' !== $status ) {
 			return array();
 		}
 
@@ -219,7 +225,7 @@ class Logger {
 		 *
 		 * @param bool   $store     Whether to store the body. Default true.
 		 * @param array  $mail_data Email data with `to`, `subject`, `message`, `headers` and `attachments`.
-		 * @param string $status    Either `sent` or `failed`.
+		 * @param string $status    Always `failed`, since only failed emails are stored.
 		 */
 		if ( $this->protected_emails->is_protected( $mail_data ) || ! apply_filters( 'smtp_log_store_content', true, $mail_data, $status ) ) {
 			return array( 'content_status' => Log_Repository::CONTENT_PROTECTED );

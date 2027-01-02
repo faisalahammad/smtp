@@ -53,11 +53,25 @@ class Log_Settings {
 	const CONTENT_FAILED = 'failed';
 
 	/**
-	 * Store the message body of every email.
+	 * Name of the constant that defines how long a message body is kept, in `wp-config.php`.
 	 *
 	 * @since 1.4.0
 	 */
-	const CONTENT_ALL = 'all';
+	const CONTENT_RETENTION_CONSTANT = 'SMTP_LOG_CONTENT_RETENTION_DAYS';
+
+	/**
+	 * Default number of days a message body is kept.
+	 *
+	 * @since 1.4.0
+	 */
+	const DEFAULT_CONTENT_RETENTION_DAYS = 7;
+
+	/**
+	 * Longest number of days a message body is kept.
+	 *
+	 * @since 1.4.0
+	 */
+	const MAX_CONTENT_RETENTION_DAYS = 30;
 
 	/**
 	 * Name of the constant that is checked.
@@ -76,17 +90,27 @@ class Log_Settings {
 	private $content_constant;
 
 	/**
+	 * Name of the constant that defines how long a message body is kept.
+	 *
+	 * @since 1.4.0
+	 * @var string
+	 */
+	private $content_retention_constant;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since 1.3.0
-	 * @since 1.4.0 Added the `$content_constant` parameter.
+	 * @since 1.4.0 Added the `$content_constant` and `$content_retention_constant` parameters.
 	 *
 	 * @param string $constant         Optional. Constant that defines the retention. Default `SMTP_LOG_RETENTION_DAYS`, other names are for tests.
 	 * @param string $content_constant Optional. Constant that defines the content mode. Default `SMTP_LOG_CONTENT`, other names are for tests.
+	 * @param string $content_retention_constant Optional. Constant that defines how long a body is kept. Default `SMTP_LOG_CONTENT_RETENTION_DAYS`, other names are for tests.
 	 */
-	public function __construct( string $constant = self::RETENTION_CONSTANT, string $content_constant = self::CONTENT_CONSTANT ) {
-		$this->constant         = $constant;
-		$this->content_constant = $content_constant;
+	public function __construct( string $constant = self::RETENTION_CONSTANT, string $content_constant = self::CONTENT_CONSTANT, string $content_retention_constant = self::CONTENT_RETENTION_CONSTANT ) {
+		$this->constant                   = $constant;
+		$this->content_constant           = $content_constant;
+		$this->content_retention_constant = $content_retention_constant;
 	}
 
 	/**
@@ -97,7 +121,7 @@ class Log_Settings {
 	 * @return string[] Mode slugs.
 	 */
 	public static function get_content_modes(): array {
-		return array( self::CONTENT_OFF, self::CONTENT_FAILED, self::CONTENT_ALL );
+		return array( self::CONTENT_OFF, self::CONTENT_FAILED );
 	}
 
 	/**
@@ -112,7 +136,7 @@ class Log_Settings {
 	}
 
 	/**
-	 * Returns whether the message body is stored: `off`, `failed` or `all`.
+	 * Returns whether the message body is stored: `off` or `failed`.
 	 *
 	 * Order: constant, saved value, `off`. A value that is not a mode, in the constant too, means `off`,
 	 * so a typo never starts storing email.
@@ -147,6 +171,69 @@ class Log_Settings {
 		$saved = get_option( self::OPTION, array() );
 
 		return is_array( $saved ) && isset( $saved['content'] ) ? 'database' : 'default';
+	}
+
+	/**
+	 * Whether the content retention is defined by a constant.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return bool True when locked by a constant.
+	 */
+	public function is_content_retention_locked(): bool {
+		return defined( $this->content_retention_constant );
+	}
+
+	/**
+	 * Returns the number of days a stored message body is kept. The log entry stays after that.
+	 *
+	 * Order: constant, saved value, 7. Always between 1 and 30.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return int Number of days.
+	 */
+	public function get_content_retention_days(): int {
+		if ( $this->is_content_retention_locked() ) {
+			return $this->limit_content_days( constant( $this->content_retention_constant ) );
+		}
+
+		$saved = get_option( self::OPTION, array() );
+
+		return $this->limit_content_days( is_array( $saved ) ? ( $saved['content_retention_days'] ?? null ) : null );
+	}
+
+	/**
+	 * Returns where the content retention comes from.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @return string One of `constant`, `database` or `default`.
+	 */
+	public function get_content_retention_source(): string {
+		if ( $this->is_content_retention_locked() ) {
+			return 'constant';
+		}
+
+		$saved = get_option( self::OPTION, array() );
+
+		return is_array( $saved ) && isset( $saved['content_retention_days'] ) ? 'database' : 'default';
+	}
+
+	/**
+	 * Keeps a number of days for message bodies in its limits.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param mixed $days Number of days from a constant, the option or a form.
+	 * @return int The days, 30 at most. The default for anything but a whole number above 0.
+	 */
+	private function limit_content_days( $days ): int {
+		if ( ! is_scalar( $days ) || ! preg_match( '/^\d+$/', trim( (string) $days ) ) || (int) $days < 1 ) {
+			return self::DEFAULT_CONTENT_RETENTION_DAYS;
+		}
+
+		return min( (int) $days, self::MAX_CONTENT_RETENTION_DAYS );
 	}
 
 	/**
@@ -257,8 +344,23 @@ class Log_Settings {
 			$content   = in_array( $submitted, self::get_content_modes(), true ) ? $submitted : self::CONTENT_OFF;
 		}
 
+		$content_days = $saved['content_retention_days'] ?? null;
+		if ( ! $this->is_content_retention_locked() && isset( $input['content_retention_days'] ) ) {
+			$content_days = $this->limit_content_days( $input['content_retention_days'] );
+		}
+
+		$content_values = array_filter(
+			array(
+				'content'                => $content,
+				'content_retention_days' => $content_days,
+			),
+			static function ( $value ) {
+				return null !== $value;
+			}
+		);
+
 		if ( $this->is_locked() ) {
-			return null === $content ? $saved : array_merge( $saved, array( 'content' => $content ) );
+			return array_merge( $saved, $content_values );
 		}
 
 		$days = isset( $input['retention_days'] ) ? $input['retention_days'] : '';
@@ -277,13 +379,7 @@ class Log_Settings {
 			$days = Logger::DEFAULT_RETENTION_DAYS;
 		}
 
-		$value = array( 'retention_days' => (int) $days );
-
-		if ( null !== $content ) {
-			$value['content'] = $content;
-		}
-
-		return $value;
+		return array( 'retention_days' => (int) $days ) + $content_values;
 	}
 
 	/**
@@ -297,6 +393,21 @@ class Log_Settings {
 		$saved                   = get_option( self::OPTION, array() );
 		$saved                   = is_array( $saved ) ? $saved : array();
 		$saved['retention_days'] = max( 0, $days );
+
+		update_option( self::OPTION, $saved );
+	}
+
+	/**
+	 * Saves the number of days a message body is kept, for WP-CLI.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param int $days Number of days, 1 to 30.
+	 */
+	public function update_content_retention( int $days ) {
+		$saved                           = get_option( self::OPTION, array() );
+		$saved                           = is_array( $saved ) ? $saved : array();
+		$saved['content_retention_days'] = $this->limit_content_days( $days );
 
 		update_option( self::OPTION, $saved );
 	}

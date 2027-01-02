@@ -297,6 +297,15 @@ class Admin_Page {
 			'smtp_log',
 			array( 'label_for' => 'smtp-log-content' )
 		);
+
+		add_settings_field(
+			'log_content_retention_days',
+			__( 'Content retention', 'smtp' ),
+			array( $this, 'render_content_retention_field' ),
+			self::PAGE_SLUG,
+			'smtp_log',
+			array( 'label_for' => 'smtp-log-content-retention-days' )
+		);
 	}
 
 	/**
@@ -698,12 +707,13 @@ class Admin_Page {
 	 */
 	private function get_log_storage_text(): string {
 		switch ( $this->log_settings->get_content_mode() ) {
-			case Log_Settings::CONTENT_ALL:
-				return __( 'The metadata and the message body of every email are logged. Attachments are never stored.', 'smtp' );
 			case Log_Settings::CONTENT_FAILED:
-				return __( 'The metadata of every email and the message body of failed emails are logged. Attachments are never stored.', 'smtp' );
+				$days = $this->log_settings->get_content_retention_days();
+
+				/* translators: %d: number of days */
+				return sprintf( _n( 'The metadata of every email and the message body of failed emails are logged. A message body is deleted after %d day. Attachments are never stored.', 'The metadata of every email and the message body of failed emails are logged. A message body is deleted after %d days. Attachments are never stored.', $days, 'smtp' ), $days );
 			default:
-				return __( 'Only metadata is logged: the message body and attachments are never stored.', 'smtp' );
+				return __( 'Only metadata is logged: the message body and attachments are not stored.', 'smtp' );
 		}
 	}
 
@@ -718,7 +728,6 @@ class Admin_Page {
 		$choices = array(
 			Log_Settings::CONTENT_OFF    => __( 'Off', 'smtp' ),
 			Log_Settings::CONTENT_FAILED => __( 'Failed emails only', 'smtp' ),
-			Log_Settings::CONTENT_ALL    => __( 'All emails', 'smtp' ),
 		);
 		?>
 		<select
@@ -745,7 +754,47 @@ class Admin_Page {
 				echo ' ';
 			}
 
-			esc_html_e( 'The message of an email can hold personal data. Entries keep it until they are deleted, and large emails make the log table grow. Emails with a login link or a link to the login page, like a password reset, are never stored, and neither are multisite welcome emails with a new password.', 'smtp' );
+			esc_html_e( 'The message of an email can hold personal data, and large emails make the log table grow. Emails with a login link or a link to the login page, like a password reset, are never stored, and neither are multisite welcome emails with a new password.', 'smtp' );
+			?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Renders the Content retention field of the Settings tab.
+	 *
+	 * @since 1.4.0
+	 */
+	public function render_content_retention_field() {
+		$locked = $this->log_settings->is_content_retention_locked();
+		?>
+		<input
+			type="number"
+			class="small-text"
+			id="smtp-log-content-retention-days"
+			name="<?php echo esc_attr( Log_Settings::OPTION ); ?>[content_retention_days]"
+			min="1"
+			max="<?php echo esc_attr( (string) Log_Settings::MAX_CONTENT_RETENTION_DAYS ); ?>"
+			value="<?php echo esc_attr( (string) $this->log_settings->get_content_retention_days() ); ?>"
+			aria-describedby="smtp-log-content-retention-description"
+			<?php disabled( $locked ); ?>
+		/>
+		<?php esc_html_e( 'days', 'smtp' ); ?>
+		<p class="description" style="max-width: 600px;" id="smtp-log-content-retention-description">
+			<?php
+			if ( $locked ) {
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: PHP constant name */
+						__( 'Defined by the %s constant.', 'smtp' ),
+						'<code>' . esc_html( Log_Settings::CONTENT_RETENTION_CONSTANT ) . '</code>'
+					),
+					array( 'code' => array() )
+				);
+				echo ' ';
+			}
+
+			esc_html_e( 'A stored message is deleted after this many days, 30 at most. Its log entry stays.', 'smtp' );
 			?>
 		</p>
 		<?php

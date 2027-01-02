@@ -249,6 +249,40 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 		$this->assertSame( $before, get_option( Log_Settings::OPTION ) );
 	}
 
+	public function test_set_saves_the_content_retention() {
+		$this->run_set( array( 'log_content_retention_days=30' ) );
+
+		$this->assertSame( array( 'content_retention_days' => 30 ), get_option( Log_Settings::OPTION ) );
+	}
+
+	/**
+	 * @dataProvider data_invalid_content_retention
+	 */
+	public function test_set_rejects_an_invalid_content_retention( string $value ) {
+		$this->assert_set_fails( array( 'host=smtp.example.com', 'log_content_retention_days=' . $value ), 'Invalid value for "log_content_retention_days"' );
+		$this->assertFalse( get_option( Log_Settings::OPTION ) );
+	}
+
+	public function data_invalid_content_retention(): array {
+		return array(
+			'zero'  => array( '0' ),
+			'above' => array( '31' ),
+			'text'  => array( 'week' ),
+			'empty' => array( '' ),
+		);
+	}
+
+	public function test_set_rejects_a_content_retention_defined_by_a_constant() {
+		define( 'SMTP_TESTS_CLI_CONTENT_DAYS', 5 );
+
+		try {
+			( new Settings_Command( $this->settings, new Provider_Registry(), null, new Log_Settings( Log_Settings::RETENTION_CONSTANT, Log_Settings::CONTENT_CONSTANT, 'SMTP_TESTS_CLI_CONTENT_DAYS' ) ) )->set( array( 'log_content_retention_days=9' ) );
+			$this->fail( 'Expected an error.' );
+		} catch ( RuntimeException $error ) {
+			$this->assertStringContainsString( Log_Settings::CONTENT_RETENTION_CONSTANT, $error->getMessage() );
+		}
+	}
+
 	public function test_set_lists_the_log_content_in_the_unknown_setting_error() {
 		$this->assert_set_fails( array( 'nope=1' ), 'log_content' );
 	}
@@ -267,17 +301,16 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 		return array(
 			'off'    => array( 'off' ),
 			'failed' => array( 'failed' ),
-			'all'    => array( 'all' ),
 		);
 	}
 
 	public function test_set_saves_the_log_content_mode_with_the_retention() {
-		$this->run_set( array( 'log_retention_days=14', 'log_content=all' ) );
+		$this->run_set( array( 'log_retention_days=14', 'log_content=failed' ) );
 
 		$this->assertSame(
 			array(
 				'retention_days' => 14,
-				'content'        => 'all',
+				'content'        => 'failed',
 			),
 			get_option( Log_Settings::OPTION )
 		);
@@ -296,7 +329,8 @@ class Settings_Command_Tests extends WP_UnitTestCase {
 			'unknown' => array( 'everything' ),
 			'yes'     => array( 'yes' ),
 			'empty'   => array( '' ),
-			'case'    => array( 'ALL' ),
+			'case'    => array( 'FAILED' ),
+			'all'     => array( 'all' ),
 		);
 	}
 

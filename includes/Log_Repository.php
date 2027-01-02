@@ -29,7 +29,7 @@ class Log_Repository {
 	 * Current version of the log table schema.
 	 *
 	 * @since 1.2.0
-	 * @since 1.4.0 Version 3 adds the email details and content status columns.
+	 * @since 1.4.0 Version 3 adds the email details columns, version 4 the message content columns.
 	 */
 	const DB_VERSION = '4';
 
@@ -800,6 +800,41 @@ class Log_Repository {
 		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
 
 		return $this->delete_in_batches( $wpdb->prepare( 'created_at < %s', $cutoff ), 'created_at, id' );
+	}
+
+	/**
+	 * Removes stored message bodies older than a number of days. The entries stay.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param int $days Number of days to keep.
+	 * @return int|false Number of changed entries, or false when a query failed.
+	 */
+	public function purge_content( int $days ) {
+		global $wpdb;
+
+		$columns = $this->get_column_names();
+		if ( ! in_array( 'message', $columns, true ) || ! in_array( 'content_status', $columns, true ) ) {
+			return 0;
+		}
+
+		$table   = $this->get_table_name();
+		$cutoff  = gmdate( 'Y-m-d H:i:s', time() - ( $days * DAY_IN_SECONDS ) );
+		$changed = 0;
+
+		do {
+			// The table name comes from get_table_name().
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$count = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET message = NULL, content_status = NULL WHERE created_at < %s AND content_status = %s ORDER BY created_at, id LIMIT %d", $cutoff, self::CONTENT_STORED, self::PURGE_BATCH_SIZE ) );
+
+			if ( false === $count ) {
+				return false;
+			}
+
+			$changed += $count;
+		} while ( self::PURGE_BATCH_SIZE === $count );
+
+		return $changed;
 	}
 
 	/**

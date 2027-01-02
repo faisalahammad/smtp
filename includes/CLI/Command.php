@@ -136,6 +136,12 @@ class Command {
 			'source' => $this->log_settings->get_content_source(),
 		);
 
+		$rows[] = array(
+			'field'  => 'log_content_retention_days',
+			'value'  => (string) $this->log_settings->get_content_retention_days(),
+			'source' => $this->log_settings->get_content_retention_source(),
+		);
+
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'field', 'value', 'source' ) );
 	}
 

@@ -333,11 +333,12 @@ class Privacy_Tests extends WP_UnitTestCase {
 	}
 
 	public function test_policy_text_says_when_the_content_is_stored() {
-		update_option( Log_Settings::OPTION, array( 'content' => 'all' ) );
+		update_option( Log_Settings::OPTION, array( 'content' => 'failed' ) );
 
 		$text = $this->privacy->get_policy_text();
 
-		$this->assertStringContainsString( 'The message content of every email is stored too', $text );
+		$this->assertStringContainsString( 'The message content of emails that fail to send is stored too', $text );
+		$this->assertStringContainsString( 'deletes a stored message after 7 days', $text );
 		$this->assertStringContainsString( 'login link', $text );
 		$this->assertStringNotContainsString( 'The message content and attachments are not stored.', $text );
 	}
